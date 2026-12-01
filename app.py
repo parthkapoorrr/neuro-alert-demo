@@ -1916,7 +1916,7 @@ HOW_IT_WORKS = """
 """
 
 
-LOGO_BASELINE = '#A3ACBA'  # quiet slate for the heartbeat line
+LOGO_BLEND = '#5E6FA8'  # soft slate-blue between teal and coral (a straight blend turns brown)
 
 
 def logo_svg():
@@ -1929,16 +1929,19 @@ def logo_svg():
     runs to the right edge, forming the A's crossbar.
 
     Colour, not weight, makes the letters stand out (every stroke is the same width):
-    N in the site's teal for "Neuro", A in the site's coral flag colour for "Alert", and
-    the baseline in quiet slate. The shared stroke changes colour exactly where the A's
-    crossbar meets it: below is the N's leg (teal), above is the A (coral).
+    the N and the baseline before it are in the site's teal ("Neuro"); the A, its crossbar
+    and the baseline after it are in the site's coral flag colour ("Alert"); the shared
+    stroke runs as a gradient from teal through soft slate-blue to coral.
     """
     common = "fill='none' stroke-width='2.3' stroke-linejoin='round' stroke-linecap='round'"
     return (
         "<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
-        f"<path d='M1 15 L10.3 15 M44.1 15 L63 15' stroke='{LOGO_BASELINE}' {common}/>"             # baseline in and out
-        f"<path d='M10.3 15 L18.2 3 L26.4 25 L31.35 15' stroke='{CLEAR}' {common}/>"                # N, up to the crossbar
-        f"<path d='M31.35 15 L37.3 3 L49.8 25 M31.35 15 L44.1 15' stroke='{FLAGGED}' {common}/>"    # A and its crossbar
+        "<defs><linearGradient id='na-n-to-a' gradientUnits='userSpaceOnUse' x1='26.4' y1='25' x2='37.3' y2='3'>"
+        f"<stop offset='0' stop-color='{CLEAR}'/><stop offset='0.5' stop-color='{LOGO_BLEND}'/>"
+        f"<stop offset='1' stop-color='{FLAGGED}'/></linearGradient></defs>"
+        f"<path d='M1 15 L10.3 15 L18.2 3 L26.4 25' stroke='{CLEAR}' {common}/>"            # baseline in, then the N
+        f"<path d='M26.4 25 L37.3 3' stroke='url(#na-n-to-a)' {common}/>"                   # shared stroke, N into A
+        f"<path d='M37.3 3 L49.8 25 M31.35 15 L63 15' stroke='{FLAGGED}' {common}/>"        # A, crossbar, baseline out
         "</svg>"
     )
 
