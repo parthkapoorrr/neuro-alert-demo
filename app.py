@@ -241,16 +241,18 @@ html, body, .stApp, [data-testid="stSidebar"], button, input, textarea, select,
 [data-testid="stMarkdownContainer"], [data-testid="stWidgetLabel"] {{ font-family: {FONT_FAMILY}; }}
 .stApp {{ background: var(--page); color: var(--ink); }}
 #MainMenu, footer {{ visibility: hidden; }}
-[data-testid="stHeader"] {{ background: transparent; }}
-.block-container {{ max-width: 1120px; padding-top: 2.4rem; padding-bottom: 3rem; }}
+/* Streamlit's top bar (60 px) holds the sidebar button: give it the page colour so content
+   scrolls under it instead of colliding with the button, and start the page below it */
+[data-testid="stHeader"] {{ background: rgba(246, 248, 250, 0.92); backdrop-filter: blur(6px); }}
+.block-container {{ max-width: 1120px; padding-top: 4.6rem; padding-bottom: 3rem; }}
 p, li {{ line-height: 1.55; }}
 h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing: -0.01em; }}
 
 /* Hero: the ECG paper strip is the page's one decorative element */
-.na-top {{ display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.8rem; }}
-.na-brand {{ font-weight: 700; font-size: 1.1rem; color: var(--ink); display: inline-flex; align-items: center; gap: 0.45rem; }}
-.na-brand svg {{ width: 1.92rem; height: 1.36rem; }}
-.na-top a {{ color: var(--clear); text-decoration: none; }}
+.na-top {{ display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 2rem; }}
+.na-brand {{ font-weight: 700; font-size: 1.6rem; letter-spacing: -0.01em; color: var(--ink); display: inline-flex; align-items: center; gap: 0.65rem; }}
+.na-brand svg {{ width: 3.1rem; height: 2.2rem; flex: none; }}
+.na-top a {{ color: var(--clear); text-decoration: none; font-size: 1rem; white-space: nowrap; }}
 .na-top a:hover {{ text-decoration: underline; }}
 .na-hero h1 {{ font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.08; font-weight: 700; margin: 0 0 0.9rem 0; padding: 0; max-width: 17ch; }}
 .na-lede {{ font-size: 1.15rem; color: var(--muted); max-width: 62ch; margin: 0 0 1.6rem 0; }}
@@ -267,9 +269,10 @@ h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing:
 .na-help {{ color: var(--muted); margin: 0 0 1.1rem 0; max-width: 72ch; }}
 
 /* Baseline figures */
-.na-stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); background: var(--panel); border: 1px solid var(--rule); margin: 0.4rem 0 1.2rem 0; }}
-.na-stat {{ padding: 0.75rem 1rem; border-right: 1px solid var(--rule); }}
-.na-stat:last-child {{ border-right: none; }}
+/* Wrapping row: boxes on the last line stretch to fill it (no empty cells), and a 1 px shadow
+   on each box draws the dividers; the outer ones are clipped by the container */
+.na-stats {{ display: flex; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--rule); overflow: hidden; margin: 0.4rem 0 1.2rem 0; }}
+.na-stat {{ flex: 1 1 150px; padding: 0.75rem 1rem; box-shadow: 1px 0 0 var(--rule), 0 1px 0 var(--rule); }}
 .na-stat .v {{ font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }}
 .na-stat .v small {{ font-size: 0.85rem; font-weight: 400; color: var(--muted); }}
 .na-stat .k {{ font-size: 0.88rem; color: var(--muted); }}
@@ -304,15 +307,27 @@ button:focus-visible {{ outline: 3px solid var(--clear) !important; outline-offs
 [data-testid="stFileUploaderDropzone"] {{ background: #fff; border: 1px dashed #AEB7C4; border-radius: 6px; }}
 [data-testid="stExpander"] details {{ border: 1px solid var(--rule); border-radius: 6px; background: #fff; }}
 [data-testid="stDataFrame"] {{ border: 1px solid var(--rule); }}
+/* Streamlit's link icons next to headings add clutter (and show permanently on touch screens) */
+[data-testid="stHeaderActionElements"] {{ display: none !important; }}
 
 .na-foot {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.92rem; }}
 
 @media (max-width: 640px) {{
-    .block-container {{ padding-top: 1.4rem; }}
-    .na-stat {{ border-right: none; border-bottom: 1px solid var(--rule); }}
-    .na-stat:last-child {{ border-bottom: none; }}
+    .block-container {{ padding-top: 4.4rem; padding-left: 1rem; padding-right: 1rem; }}
+    .na-top {{ gap: 0.75rem; margin-bottom: 1.5rem; }}
+    .na-brand {{ font-size: 1.35rem; gap: 0.5rem; }}
+    .na-brand svg {{ width: 2.6rem; height: 1.85rem; }}
+    .na-top a {{ font-size: 0.95rem; }}
+    .na-top .na-long {{ display: none; }}
+    .na-stat {{ padding: 0.65rem 0.8rem; }}
+    .na-stat .v {{ font-size: 1.2rem; }}
+    .na-step h2 {{ font-size: 1.35rem; }}
     /* On a phone, show the first seconds of the strip at a readable size rather than all of it squeezed */
     .na-strip .na-paper svg {{ width: 230%; max-width: none; }}
+}}
+/* Large screens: give the charts more room; text blocks keep their own max line lengths */
+@media (min-width: 1440px) {{
+    .block-container {{ max-width: 1260px; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
     * {{ transition: none !important; animation: none !important; }}
@@ -1245,10 +1260,10 @@ def create_overview_figure(hr_t, hr_bpm, total_min, window_start, window_end, se
                 ys.append(float(np.median(hr_bpm[m])))
         fig.add_trace(go.Scatter(x=xs, y=ys, mode='lines', line=dict(color=INK, width=1.6),
                                  hovertemplate='%{x:.1f} min: %{y:.0f} bpm<extra></extra>'))
+    # The selected window is the teal box; it is named in the text above the chart rather
+    # than with an in-chart label, which collided with the seizure label on a phone.
     fig.add_vrect(x0=window_start, x1=window_end, fillcolor=CLEAR_TINT,
                   line=dict(color=CLEAR, width=1.5), layer='below')
-    fig.add_annotation(x=window_start, y=1.0, yref='paper', xanchor='left', yanchor='bottom',
-                       text='Selected window', showarrow=False, font=dict(color=CLEAR, size=12))
     _mark_seizures(fig, seizure_intervals, 0, total_min)
     _style_axes(fig, 210, margin=dict(l=64, r=16, t=30, b=44))
     fig.update_xaxes(title_text='Time in recording (min)', range=[0, total_min])
@@ -1344,7 +1359,8 @@ def create_segment_score_figure(valid_segments, confidence_threshold, seizure_in
         hovertext=hover, hoverinfo='text', width=0.62,
         text=end_text, textposition='outside', cliponaxis=False,
         textfont=dict(color=end_color, size=13, family=FONT_FAMILY)))
-    fig.add_vline(x=confidence_threshold, line=dict(color=FLAGGED, width=1.5, dash='dash'))
+    # Drawn behind the bars so the value labels at the bar ends stay readable on narrow screens
+    fig.add_vline(x=confidence_threshold, line=dict(color=FLAGGED, width=1.5, dash='dash'), layer='below')
     fig.add_annotation(x=confidence_threshold, y=-0.5, yref='y', xanchor='left', yanchor='bottom',
                        text=f' Flag above {confidence_threshold:.2f}', showarrow=False,
                        font=dict(color=FLAGGED_TEXT, size=12))
@@ -1421,9 +1437,13 @@ def explain_scores(valid_segments, confidence_threshold, seizure_intervals, alph
 
 
 def create_biomarker_trends(valid_segments):
-    """Heart rate, SDNN and LF/HF across the window's segments, as three small charts."""
+    """
+    Heart rate, SDNN and LF/HF across the window's segments, as three separate small charts.
+    They are shown in Streamlit columns: side by side on a wide screen, stacked on a phone.
+    Each chart's title names the measure, so the axes stay short.
+    """
     if not valid_segments:
-        return None
+        return []
     mids = [(s['start_min'] + s['end_min']) / 2 for s in valid_segments]
 
     def metric(seg, domain, key):
@@ -1436,15 +1456,15 @@ def create_biomarker_trends(valid_segments):
         ('SDNN (ms)', [metric(s, 'Time Domain', 'SDNN (ms)') for s in valid_segments]),
         ('LF/HF ratio', [metric(s, 'Frequency Domain', 'LF/HF Ratio') for s in valid_segments]),
     ]
-    fig = make_subplots(rows=1, cols=3, horizontal_spacing=0.09)
-    for col, (name, values) in enumerate(series, start=1):
-        fig.add_trace(go.Scatter(x=mids, y=values, mode='lines+markers', line=dict(color=INK, width=1.8),
-                                 marker=dict(size=6), hovertemplate=f'%{{x:.0f}} min: %{{y:.1f}}<extra>{name}</extra>'),
-                      row=1, col=col)
-        fig.update_yaxes(title_text=name, row=1, col=col)
-        fig.update_xaxes(title_text='Segment centre (min)', row=1, col=col)
-    _style_axes(fig, 260, margin=dict(l=60, r=16, t=16, b=48))
-    return fig
+    figures = []
+    for name, values in series:
+        fig = go.Figure(go.Scatter(x=mids, y=values, mode='lines+markers', line=dict(color=INK, width=1.8),
+                                   marker=dict(size=6), hovertemplate=f'%{{x:.0f}} min: %{{y:.1f}}<extra></extra>'))
+        _style_axes(fig, 230, margin=dict(l=48, r=12, t=36, b=40))
+        fig.update_layout(title=dict(text=name, x=0, xanchor='left', y=0.97, font=dict(size=14, color=INK)))
+        fig.update_xaxes(title_text='Minute in recording', dtick=2)
+        figures.append(fig)
+    return figures
 
 
 def readable_reason(rules_triggered):
@@ -1487,7 +1507,7 @@ def segment_table(valid_segments):
 
 
 SEGMENT_TABLE_CONFIG = {
-    'Segment': st.column_config.TextColumn(width='small'),
+    'Segment': st.column_config.TextColumn(width='small', pinned=True),  # stays visible when the table scrolls sideways
     'Result': st.column_config.TextColumn(width='small'),
     'Final': st.column_config.ProgressColumn('Final', min_value=0.0, max_value=1.0, format='%.2f', width='small',
                                              help='Final score; above the threshold the segment is flagged'),
@@ -1956,7 +1976,7 @@ def render_hero():
              f"recording, drawn on standard ECG paper at 25 mm/s and 10 mm/mV.</figcaption></figure>") if svg else ""
     st.markdown(f"""
 <div class='na-hero'>
-  <div class='na-top'><span class='na-brand'>{logo_svg()}NeuroAlert</span><a href='{GITHUB_URL}' target='_blank' rel='noopener'>Source code on GitHub</a></div>
+  <div class='na-top'><span class='na-brand'>{logo_svg()}NeuroAlert</span><a href='{GITHUB_URL}' target='_blank' rel='noopener'><span class='na-long'>Source code on </span>GitHub</a></div>
   <h1>Seizure-risk screening from a single ECG lead</h1>
   <p class='na-lede'>A research prototype. It follows heart-rate variability against the patient's own baseline,
   combines patient-specific rules with a machine-learning model, and explains every flag it raises.</p>
@@ -2098,7 +2118,8 @@ def main():
     # ---------------- Step 2: pick a window ----------------
     step_header(2, "Pick a 10-minute window",
                 "Each window is cut into 2-minute segments, one minute apart. The chart shows heart rate across "
-                "the whole recording; drag the slider to move the window.")
+                f"the whole recording; the <span class='na-swatch' style='background:{CLEAR_TINT}; outline: 1px solid "
+                f"{CLEAR}'></span>teal box is the selected window. Drag the slider to move it.")
 
     if st.session_state.get('baseline_ok', False):
         bm = st.session_state['baseline_metrics']
@@ -2306,9 +2327,11 @@ def render_results(result, window_start_minutes, window_end_minutes, seizure_int
                              hide_index=True, width="stretch", height=(len(metrics) + 1) * 35 + 3)
 
     st.markdown("#### Trends across the window")
-    fig_trends = create_biomarker_trends(valid_segments)
-    if fig_trends:
-        st.plotly_chart(fig_trends, theme=None, config={'displayModeBar': False}, key="trend_chart")
+    trend_figures = create_biomarker_trends(valid_segments)
+    if trend_figures:
+        for i, (col, fig) in enumerate(zip(st.columns(len(trend_figures)), trend_figures)):
+            with col:
+                st.plotly_chart(fig, theme=None, config={'displayModeBar': False}, key=f"trend_chart_{i}")
 
     with st.expander("Session summary and downloads"):
         windows = st.session_state.analyzed_windows
