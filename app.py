@@ -85,21 +85,28 @@ POPULATION_MEDIANS = {
     'lf_hf_ratio': 1.5,
 }
 
-# Design tokens. Colour carries meaning only: blue = clear, vermillion = flagged,
-# purple = recorded seizure (Okabe-Ito based, readable with colour blindness).
-# The salmon grid is standard ECG paper and is the page's one decorative element.
-INK = '#16213A'            # text and ECG traces
-INK_MUTED = '#5A6478'      # secondary text, axis labels
-PAGE = '#F3F5F8'           # page background
+# Design tokens. One cohesive palette: deep ink, teal for the product and for
+# "clear" / this patient's rules, warm coral for "flagged", plum for the recorded
+# seizure, slate for the AI model's part. Teal and coral differ in both hue and
+# lightness, so they stay apart with colour blindness. ECG-paper pink is the one
+# decorative element (the header strip and, softer, the window chart's grid).
+INK = '#0F1B2D'            # text and ECG traces
+INK_MUTED = '#556070'      # secondary text, axis labels
+PAGE = '#F6F8FA'           # page background
 PANEL = '#FFFFFF'          # chart and table background
-RULE = '#DCE1E8'           # hairlines
-GRID_MAJOR = '#EFA79B'     # ECG paper, 5 mm squares
-GRID_MINOR = '#F8DAD4'     # ECG paper, 1 mm squares
-CLEAR = '#0072B2'          # not flagged
-FLAGGED = '#D55E00'        # flagged / high risk (fills)
-FLAGGED_TEXT = '#A84A00'   # flagged, for text on white (AA contrast)
-EVENT = '#A23E8C'          # recorded seizure
-EVENT_FILL = 'rgba(162, 62, 140, 0.13)'
+RULE = '#DFE4EA'           # hairlines
+GRID_MAJOR = '#F2B5A7'     # ECG paper, 5 mm squares
+GRID_MINOR = '#FBE1DA'     # ECG paper, 1 mm squares
+CHART_GRID_MAJOR = '#F6CEC4'  # the same paper, softer, behind a 10-minute trace
+CHART_GRID_MINOR = '#FDEEEA'
+CLEAR = '#0F766E'          # teal: brand, buttons, "clear", this patient's rules
+CLEAR_DARK = '#0B5D57'     # teal, hover
+CLEAR_SOFT = '#A9DAD3'     # teal tint for "clear" cells
+CLEAR_TINT = 'rgba(15, 118, 110, 0.08)'
+FLAGGED = '#E4572E'        # coral: flagged / high risk (fills)
+FLAGGED_TEXT = '#B23C17'   # coral for text on white (AA contrast)
+EVENT = '#8A3FA0'          # plum: recorded seizure
+EVENT_FILL = 'rgba(138, 63, 160, 0.12)'
 AI_LINE = '#8A93A6'        # AI probability line
 FONT_FAMILY = "'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif"
 
@@ -241,7 +248,8 @@ h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing:
 
 /* Hero: the ECG paper strip is the page's one decorative element */
 .na-top {{ display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.8rem; }}
-.na-brand {{ font-weight: 700; font-size: 1.1rem; color: var(--ink); }}
+.na-brand {{ font-weight: 700; font-size: 1.1rem; color: var(--ink); display: inline-flex; align-items: center; gap: 0.45rem; }}
+.na-brand svg {{ width: 1.7rem; height: 1.1rem; }}
 .na-top a {{ color: var(--clear); text-decoration: none; }}
 .na-top a:hover {{ text-decoration: underline; }}
 .na-hero h1 {{ font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.08; font-weight: 700; margin: 0 0 0.9rem 0; padding: 0; max-width: 17ch; }}
@@ -252,8 +260,9 @@ h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing:
 .na-strip figcaption {{ font-size: 0.85rem; color: var(--muted); padding: 0.45rem 0.75rem; border-top: 1px solid var(--grid-minor); }}
 
 /* Steps: the content is a real sequence, so the steps are numbered */
-.na-step {{ display: flex; align-items: baseline; gap: 0.8rem; margin: 2.4rem 0 0.3rem 0; padding-top: 1.5rem; border-top: 1px solid var(--rule); }}
-.na-step .n {{ font-weight: 700; color: var(--muted); font-size: 1.1rem; font-variant-numeric: tabular-nums; }}
+.na-step {{ display: flex; align-items: center; gap: 0.8rem; margin: 2.4rem 0 0.4rem 0; padding-top: 1.5rem; border-top: 1px solid var(--rule); }}
+.na-step .n {{ display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%;
+              background: {CLEAR_TINT}; color: var(--clear); font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; flex: none; }}
 .na-step h2 {{ font-size: 1.5rem; font-weight: 700; margin: 0; padding: 0; }}
 .na-help {{ color: var(--muted); margin: 0 0 1.1rem 0; max-width: 72ch; }}
 
@@ -278,15 +287,17 @@ h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing:
 .na-verdict.flagged h3 {{ color: var(--flagged-text); }}
 .na-verdict p {{ margin: 0; }}
 .na-cells {{ display: flex; gap: 4px; margin-top: 0.9rem; max-width: 560px; }}
-.na-cells span {{ flex: 1; height: 12px; background: #BFD3E6; }}
+.na-cells span {{ flex: 1; height: 12px; background: {CLEAR_SOFT}; }}
 .na-cells span.on {{ background: var(--flagged); }}
 .na-cells span.off {{ background: repeating-linear-gradient(45deg, #E3E7EC, #E3E7EC 3px, #fff 3px, #fff 6px); }}
 
 /* Controls */
 .stButton > button, .stDownloadButton > button {{ border-radius: 6px; font-weight: 600; }}
-.stButton > button[kind="primary"] {{ background: var(--ink); border: 1px solid var(--ink); color: #fff; }}
-.stButton > button[kind="primary"]:hover {{ background: #26375E; border-color: #26375E; color: #fff; }}
+.stButton > button[kind="primary"] {{ background: var(--clear); border: 1px solid var(--clear); color: #fff; }}
+.stButton > button[kind="primary"]:hover {{ background: {CLEAR_DARK}; border-color: {CLEAR_DARK}; color: #fff; }}
+.stButton > button[kind="primary"]:disabled {{ background: {CLEAR_SOFT}; border-color: {CLEAR_SOFT}; color: var(--ink); }}
 .stButton > button[kind="secondary"] {{ background: #fff; border: 1px solid #AEB7C4; color: var(--ink); }}
+.stButton > button[kind="secondary"]:hover {{ border-color: var(--clear); color: var(--clear); }}
 button:focus-visible {{ outline: 3px solid var(--clear) !important; outline-offset: 2px; }}
 [data-testid="stSidebar"] {{ border-right: 1px solid var(--rule); }}
 [data-testid="stSidebar"] h3 {{ font-size: 1rem; margin: 1.3rem 0 0.2rem 0; padding: 0; }}
@@ -1198,7 +1209,8 @@ def _style_axes(fig, height, margin=None, legend=False):
         margin=margin or dict(l=64, r=16, t=30, b=44),
         paper_bgcolor=PANEL, plot_bgcolor=PANEL,
         font=dict(family=FONT_FAMILY, size=13, color=INK),
-        hoverlabel=dict(font=dict(family=FONT_FAMILY, size=13), bgcolor='#FFFFFF', bordercolor=RULE),
+        hoverlabel=dict(font=dict(family=FONT_FAMILY, size=13, color=INK), bgcolor='#FFFFFF', bordercolor=INK_MUTED,
+                        align='left'),
         showlegend=legend,
     )
     axis = dict(showline=True, linecolor=RULE, ticks='outside', tickcolor=RULE, zeroline=False,
@@ -1233,7 +1245,7 @@ def create_overview_figure(hr_t, hr_bpm, total_min, window_start, window_end, se
                 ys.append(float(np.median(hr_bpm[m])))
         fig.add_trace(go.Scatter(x=xs, y=ys, mode='lines', line=dict(color=INK, width=1.6),
                                  hovertemplate='%{x:.1f} min: %{y:.0f} bpm<extra></extra>'))
-    fig.add_vrect(x0=window_start, x1=window_end, fillcolor='rgba(0, 114, 178, 0.08)',
+    fig.add_vrect(x0=window_start, x1=window_end, fillcolor=CLEAR_TINT,
                   line=dict(color=CLEAR, width=1.5), layer='below')
     fig.add_annotation(x=window_start, y=1.0, yref='paper', xanchor='left', yanchor='bottom',
                        text='Selected window', showarrow=False, font=dict(color=CLEAR, size=12))
@@ -1266,47 +1278,146 @@ def create_window_figure(filtered_ecg, fs, window_start, window_end, seizure_int
             break
     _style_axes(fig, 440, margin=dict(l=64, r=16, t=30, b=44))
     # ECG paper: major lines every minute and 0.5 mV, minor every 12 s and 0.1 mV
-    fig.update_xaxes(gridcolor=GRID_MAJOR, dtick=1, minor=dict(dtick=0.2, showgrid=True, gridcolor=GRID_MINOR),
+    fig.update_xaxes(gridcolor=CHART_GRID_MAJOR, dtick=1, minor=dict(dtick=0.2, showgrid=True, gridcolor=CHART_GRID_MINOR),
                      range=[window_start, window_end], row=1, col=1)
-    fig.update_yaxes(title_text='ECG (mV)', gridcolor=GRID_MAJOR, dtick=0.5,
-                     minor=dict(dtick=0.1, showgrid=True, gridcolor=GRID_MINOR), row=1, col=1)
+    fig.update_yaxes(title_text='ECG (mV)', gridcolor=CHART_GRID_MAJOR, dtick=0.5,
+                     minor=dict(dtick=0.1, showgrid=True, gridcolor=CHART_GRID_MINOR), row=1, col=1)
     fig.update_xaxes(title_text='Time in recording (min)', dtick=1, range=[window_start, window_end], row=2, col=1)
     fig.update_yaxes(title_text='Heart rate (bpm)', row=2, col=1)
     fig.update_layout(hovermode='x')
     return fig
 
 
-def create_segment_score_figure(valid_segments, confidence_threshold, seizure_intervals):
-    """Per-segment scores: the fused score as bars, with the rule score and AI probability that feed it."""
-    mids = [(s['start_min'] + s['end_min']) / 2 for s in valid_segments]
+AI_PART = '#CDD4DE'    # slate: the AI model's share of a bar
+RULES_PART = CLEAR     # teal: the patient rules' share of a bar
+
+
+def score_parts(seg, alpha):
+    """
+    Split a segment's final score into what came from the AI model and what came
+    from the patient-specific rules, using the same weighting as compute_hybrid_score:
+    the AI weight alpha shrinks when the model is unsure (probability near 0.5).
+    """
+    ai, rules = float(seg['ai_prob']), float(seg['heuristic_score'])
+    weight = alpha * (0.5 + 0.5 * abs(ai - 0.5) * 2.0)
+    return weight * ai, (1.0 - weight) * rules, weight
+
+
+def segment_overlaps(seg, intervals):
+    return any(seg['start_min'] * 60 < e and seg['end_min'] * 60 > s for s, e in intervals or [])
+
+
+def create_segment_score_figure(valid_segments, confidence_threshold, seizure_intervals, alpha):
+    """
+    One row per 2-minute segment, earliest at the top. Each bar is the final score,
+    split into the AI model's part (grey) and the patient rules' part (teal), so it
+    shows both how high a segment scored and why. The dashed line is the flag threshold.
+    """
+    n = len(valid_segments)
+    ys = list(range(n))
     labels = [f"{s['start_min']:.0f}–{s['end_min']:.0f} min" for s in valid_segments]
-    width = 0.7 * (mids[1] - mids[0]) if len(mids) > 1 else 1.4
+    parts = [score_parts(s, alpha) for s in valid_segments]
+    ai_part = [p[0] for p in parts]
+    rule_part = [p[1] for p in parts]
+    hover = [
+        (f"<b>{lab}</b>: final score {s['final_score']:.2f}, {'flagged' if s['final_risk'] else 'not flagged'}<br>"
+         f"AI part {a:.2f} = weight {w:.2f} × AI probability {s['ai_prob']:.2f}<br>"
+         f"Rules part {r:.2f} = weight {1 - w:.2f} × rule score {s['heuristic_score']:.2f}<br>"
+         f"{readable_reason(s['rules_triggered'])}")
+        for lab, s, (a, r, w) in zip(labels, valid_segments, parts)
+    ]
+    end_text = [f"{s['final_score']:.2f}  flagged" if s['final_risk'] else f"{s['final_score']:.2f}"
+                for s in valid_segments]
+    end_color = [FLAGGED_TEXT if s['final_risk'] else INK_MUTED for s in valid_segments]
+
     fig = go.Figure()
+    # Rows that overlap the recorded seizure get a purple band behind the bars
+    seizure_rows = [i for i, s in enumerate(valid_segments) if segment_overlaps(s, seizure_intervals)]
+    for i in seizure_rows:
+        fig.add_hrect(y0=i - 0.5, y1=i + 0.5, fillcolor=EVENT_FILL, line_width=0, layer='below')
+
     fig.add_trace(go.Bar(
-        x=mids, y=[s['final_score'] for s in valid_segments], width=width, name='Final score',
-        marker=dict(color=[FLAGGED if s['final_risk'] else '#BFD3E6' for s in valid_segments]),
-        customdata=labels, hovertemplate='%{customdata}<br>Final score %{y:.2f}<extra></extra>'))
-    fig.add_trace(go.Scatter(
-        x=mids, y=[s['heuristic_score'] for s in valid_segments], name='Rule score', mode='lines+markers',
-        line=dict(color=INK, width=2), marker=dict(size=7), hovertemplate='Rule score %{y:.2f}<extra></extra>'))
-    fig.add_trace(go.Scatter(
-        x=mids, y=[s['ai_prob'] for s in valid_segments], name='AI probability', mode='lines+markers',
-        line=dict(color=AI_LINE, width=2, dash='dot'), marker=dict(size=6, symbol='diamond'),
-        hovertemplate='AI probability %{y:.2f}<extra></extra>'))
-    fig.add_hline(y=confidence_threshold, line=dict(color=INK_MUTED, width=1, dash='dash'),
-                  annotation_text=f'Flag above {confidence_threshold:.2f}', annotation_position='top left',
-                  annotation_font=dict(color=INK_MUTED, size=12))
-    x0 = valid_segments[0]['start_min']
-    x1 = valid_segments[-1]['end_min']
-    _mark_seizures(fig, seizure_intervals, x0, x1, label=False)
-    _style_axes(fig, 350, margin=dict(l=64, r=16, t=70, b=44), legend=True)
-    # Legend sits above the plot area (it wraps onto two lines on a phone without covering the lines)
-    fig.update_layout(legend=dict(orientation='h', x=0, xanchor='left', y=1.03, yanchor='bottom',
-                                  font=dict(size=12, color=INK_MUTED)),
-                      hovermode='x unified', bargap=0)
-    fig.update_xaxes(title_text='Segment centre (min)', range=[x0, x1], dtick=1)
-    fig.update_yaxes(title_text='Score (0 to 1)', range=[0, 1.02])
+        y=ys, x=ai_part, orientation='h', name='From the AI model', marker=dict(color=AI_PART),
+        hovertext=hover, hoverinfo='text', width=0.62))
+    fig.add_trace(go.Bar(
+        y=ys, x=rule_part, orientation='h', name="From this patient's rules", marker=dict(color=RULES_PART),
+        hovertext=hover, hoverinfo='text', width=0.62,
+        text=end_text, textposition='outside', cliponaxis=False,
+        textfont=dict(color=end_color, size=13, family=FONT_FAMILY)))
+    fig.add_vline(x=confidence_threshold, line=dict(color=FLAGGED, width=1.5, dash='dash'))
+    fig.add_annotation(x=confidence_threshold, y=-0.5, yref='y', xanchor='left', yanchor='bottom',
+                       text=f' Flag above {confidence_threshold:.2f}', showarrow=False,
+                       font=dict(color=FLAGGED_TEXT, size=12))
+
+    _style_axes(fig, 120 + 38 * n, margin=dict(l=96, r=24, t=56, b=48), legend=True)
+    fig.update_layout(barmode='stack', bargap=0.3, hovermode='closest',
+                      legend=dict(orientation='h', x=0, xanchor='left', y=1.0, yanchor='bottom',
+                                  font=dict(size=13, color=INK), traceorder='normal'))
+    fig.update_xaxes(title_text='Final score (0 to 1)', range=[0, 1.13],
+                     tickvals=[0, 0.2, 0.4, 0.6, 0.8, 1.0], tickformat='.1f')
+    fig.update_yaxes(tickvals=ys, ticktext=labels, autorange='reversed', showgrid=False, ticks='',
+                     tickfont=dict(size=13, color=INK))
     return fig
+
+
+RULE_MEANINGS = [
+    ('SDNN', "overall heart-rate variability (SDNN) above this patient's limit"),
+    ('RMSSD', "beat-to-beat variability (RMSSD) above this patient's limit"),
+    ('LF/HF', 'a shift in the LF/HF balance of the nervous system'),
+    ('HR jump', 'a sudden rise in heart rate'),
+    ('HR Jump', 'a sudden rise in heart rate'),
+    ('Brady', 'a slow heart rate'),
+    ('Volatility', 'high variability for a typical adult'),
+]
+
+
+def explain_scores(valid_segments, confidence_threshold, seizure_intervals, alpha):
+    """A few plain sentences, written from the numbers, on what drove this window's scores."""
+    parts = [score_parts(s, alpha) for s in valid_segments]
+    flagged = [s for s in valid_segments if s['final_risk']]
+    sentences = []
+
+    if alpha > 0:
+        ai_lo, ai_hi = min(p[0] for p in parts), max(p[0] for p in parts)
+        if ai_hi - ai_lo < 0.1:
+            sentences.append(
+                f"The AI model adds {ai_lo:.2f}–{ai_hi:.2f} to every segment, almost the same whatever the ECG shows "
+                f"(it was trained on synthetic data), so the patient's rules decide which segments cross {confidence_threshold:.2f}.")
+        else:
+            sentences.append(f"The AI model adds between {ai_lo:.2f} and {ai_hi:.2f}, depending on the segment.")
+    else:
+        sentences.append("The AI model is switched off (weight 0), so the scores come from the patient's rules alone.")
+
+    if flagged:
+        counts = {}
+        for s in flagged:
+            seen = set()
+            for key, meaning in RULE_MEANINGS:
+                if key in (s['rules_triggered'] or '') and meaning not in seen:
+                    seen.add(meaning)
+                    counts[meaning] = counts.get(meaning, 0) + 1
+        sentence = f"{len(flagged)} of {len(valid_segments)} segments crossed {confidence_threshold:.2f}."
+        if counts:
+            ranked = sorted(counts.items(), key=lambda kv: -kv[1])
+            listed = [f"{meaning} (in {c} of them)" for meaning, c in ranked[:3]]
+            sentence += " The rules that fired: " + "; ".join(listed) + "."
+        sentences.append(sentence)
+        during = sum(segment_overlaps(s, seizure_intervals) for s in flagged)
+        if seizure_intervals:
+            if len(flagged) == 1:
+                sentences.append("The flagged segment " + ("overlaps" if during else "does not overlap")
+                                 + " the recorded seizure.")
+            elif during == 0:
+                sentences.append("None of the flagged segments overlap the recorded seizure.")
+            elif during == len(flagged):
+                sentences.append("All of the flagged segments overlap the recorded seizure.")
+            else:
+                sentences.append(f"{during} of the {len(flagged)} flagged segments overlap the recorded seizure.")
+    else:
+        best = max(valid_segments, key=lambda s: s['final_score'])
+        sentences.append(f"No segment crossed {confidence_threshold:.2f}; the highest was {best['final_score']:.2f} "
+                         f"at {best['start_min']:.0f}–{best['end_min']:.0f} min.")
+    return " ".join(sentences)
 
 
 def create_biomarker_trends(valid_segments):
@@ -1811,7 +1922,7 @@ def render_hero():
              f"recording, drawn on standard ECG paper at 25 mm/s and 10 mm/mV.</figcaption></figure>") if svg else ""
     st.markdown(f"""
 <div class='na-hero'>
-  <div class='na-top'><span class='na-brand'>NeuroAlert</span><a href='{GITHUB_URL}' target='_blank' rel='noopener'>Source code on GitHub</a></div>
+  <div class='na-top'><span class='na-brand'><svg viewBox='0 0 34 22' aria-hidden='true'><polyline points='1,13 9,13 12,8 15,13 18,13 21,2 24,20 27,13 33,13' fill='none' stroke='{CLEAR}' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'/></svg>NeuroAlert</span><a href='{GITHUB_URL}' target='_blank' rel='noopener'>Source code on GitHub</a></div>
   <h1>Seizure-risk screening from a single ECG lead</h1>
   <p class='na-lede'>A research prototype. It follows heart-rate variability against the patient's own baseline,
   combines patient-specific rules with a machine-learning model, and explains every flag it raises.</p>
@@ -2036,6 +2147,7 @@ def main():
                 'segments': valid_segments,
                 'skipped': skipped_messages,
                 'n_total': len(segment_results),
+                'alpha': alpha_ai_weight if model is not None else 0.0,
             }
         except Exception as e:
             progress_bar.empty()
@@ -2109,12 +2221,29 @@ def render_results(result, window_start_minutes, window_end_minutes, seizure_int
                         "Keep to the usual medication schedule and keep monitoring as the care team advises.")
         return
 
-    st.markdown("#### Scores for each segment")
-    st.markdown("<p class='na-help'>Bars are the final score that decides a flag. The solid line is the patient-specific "
-                "rule score; the dotted line is the AI model's probability.</p>", unsafe_allow_html=True)
-    st.plotly_chart(create_segment_score_figure(valid_segments, confidence_threshold, seizure_intervals),
+    alpha_used = result.get('alpha', alpha_ai_weight)
+    st.markdown("#### How each segment scored")
+    st.markdown(
+        "<p class='na-help'>Each row is one 2-minute segment, earliest at the top. The bar's length is the segment's "
+        f"final score: the <span class='na-swatch' style='background:{AI_PART}'></span>grey part came from the AI model "
+        f"and the <span class='na-swatch' style='background:{RULES_PART}'></span>teal part from this patient's rules. "
+        f"A segment past the dashed line at {confidence_threshold:.2f} is flagged"
+        + (f"; <span class='na-swatch' style='background:{EVENT_FILL}; outline: 1px solid {EVENT}'></span>purple rows "
+           "overlap the recorded seizure" if any(segment_overlaps(s, seizure_intervals) for s in valid_segments) else "")
+        + ". Point at a bar to see the numbers behind it.</p>", unsafe_allow_html=True)
+    st.plotly_chart(create_segment_score_figure(valid_segments, confidence_threshold, seizure_intervals, alpha_used),
                     theme=None, config={'displayModeBar': False}, key="score_chart")
+    st.markdown(f"<div class='na-note'><strong>What this shows.</strong> "
+                f"{explain_scores(valid_segments, confidence_threshold, seizure_intervals, alpha_used)}</div>",
+                unsafe_allow_html=True)
 
+    st.markdown("#### The numbers behind each segment")
+    st.markdown(
+        "<p class='na-help'><strong>Final</strong> decides the flag. <strong>Rules</strong> and <strong>AI</strong> are "
+        "the two inputs before weighting, each from 0 to 1. <strong>Quality</strong> is how clean the ECG is (below 0.3 "
+        "a segment is skipped). <strong>HR</strong> is the mean heart rate in beats per minute. <strong>ECG</strong> is "
+        "the segment's trace, and <strong>Why</strong> lists the rules that fired with this patient's limits.</p>",
+        unsafe_allow_html=True)
     st.dataframe(segment_table(valid_segments), hide_index=True, column_config=SEGMENT_TABLE_CONFIG,
                  width="stretch", row_height=44, height=len(valid_segments) * 44 + 40)
 

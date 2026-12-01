@@ -9,8 +9,8 @@ toolbarMode = "minimal"
 
 [theme]
 base = "light"
-primaryColor = "#0072B2"
-backgroundColor = "#F3F5F8"
+primaryColor = "#0F766E"
+backgroundColor = "#F6F8FA"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#16213A"
+textColor = "#0F1B2D"
 font = "Atkinson Hyperlegible Next:https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;0,700;1,400&display=swap"

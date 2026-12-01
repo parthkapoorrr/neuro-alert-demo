@@ -44,7 +44,7 @@ flowchart LR
 | **Fusion** | `score = α·AI + (1 − α)·rules`, where α (default 0.6) shrinks when the model is unsure; disagreements are flagged as *conflicting signals*. |
 | **Smoothing** | A 10-minute window is high risk only if at least 2 of its 9 segments are flagged, which cuts one-off false alarms. |
 
-The app shows heart rate across the whole recording with known seizures marked, then the selected window's ECG on paper-style grid with its beat-by-beat heart rate. After **Analyze** it shows the score of every segment, a table with mini-ECGs and plain-language reasons, a close-up rhythm strip, biomarker trends, and CSV/PDF reports. Settings (threshold, AI weight, baseline length and more) are in the sidebar.
+The app shows heart rate across the whole recording with known seizures marked, then the selected window's ECG on paper-style grid with its beat-by-beat heart rate. After **Analyze** it shows one bar per segment, split into the part of the score that came from the AI model and the part from the patient's rules, followed by a short summary written from the numbers. Below that come a table with mini-ECGs and plain-language reasons, a close-up rhythm strip, biomarker trends, and CSV/PDF reports. Settings (threshold, AI weight, baseline length and more) are in the sidebar.
 
 ![Heart rate across the recording, and the selected window's ECG and heart rate, with the recorded seizure in purple](docs/ecg-window.jpg)
 
@@ -75,9 +75,9 @@ Across all 26 one-minute steps, 11 of 11 windows containing the seizure and 7 of
 - **No early warning on this recording.** The seizure is flagged while it happens. The only window ending before onset that is flagged (6–16 min) is flagged because of that glitch: the beat detector counted its blips as extra beats, which inflated SDNN in the 13–15 and 14–16 min segments. Removing such glitch beats before computing HRV is on the roadmap.
 - **One recording with one seizure** is a walkthrough, not an accuracy estimate, and its baseline comes from the same recording. NeuroAlert is not clinically validated and is not a medical device.
 
-![Verdict and per-segment scores for the window that contains the seizure](docs/result.jpg)
+![Verdict, and each segment's score split into the AI model's part (grey) and the patient rules' part (teal)](docs/result.jpg)
 
-![Segment table with mini-ECGs and reasons, and a close-up rhythm strip](docs/segments.jpg)
+![Plain-language summary and the segment table with mini-ECGs and reasons](docs/segments.jpg)
 
 ## Roadmap
 
