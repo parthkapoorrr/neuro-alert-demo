@@ -1919,16 +1919,17 @@ HOW_IT_WORKS = """
 def logo_svg(color=CLEAR):
     """
     The NeuroAlert mark: one ECG trace whose spikes spell N and A. Baseline and a small
-    P-wave, then up-diagonal-up for the N, a sharp peak for the A (its crossbar is the
-    baseline running through it), then a T-wave and back to baseline.
+    P-wave lead into the N (entering halfway up its left leg). From the N's top-right end
+    the trace drops to the baseline, and the A starts right there: down to its left foot,
+    up to the peak, down to its right foot and back to the baseline, which also forms the
+    A's crossbar. A T-wave and the baseline finish it.
     """
-    # The baseline meets each letter halfway up a leg (y = 16) and the stroke runs down and
-    # back along that leg, so the letters keep clean outlines without extra "feet".
     trace = ("M1 16 L9 16 L11 13.5 L13 16 L16.49 16 "    # baseline and P-wave
-             "L16 25 L17.2 3 L25.8 25 L27 3 L26.29 16 "  # N
-             "L35.45 16 L33 25 L39 3 L45 25 L42.55 16 "  # A
+             "L16 25 L17.2 3 L25.8 25 L27 3 "            # N
+             "L29 16 L32 16 "                             # N's end drops to the baseline, short flat
+             "L33.5 25 L39.5 3 L45.5 25 L47 16 "         # A: down, up to the peak, down, back
              "L51 16 L54 13 L57 16 L63 16")              # T-wave and baseline
-    crossbar = "M35.45 16 L42.55 16"                     # A's crossbar, on the baseline
+    crossbar = "M35.95 16 L43.05 16"                     # A's crossbar, on the baseline
     return (f"<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
             f"<path d='{trace} {crossbar}' fill='none' stroke='{color}' stroke-width='2.3' "
             f"stroke-linejoin='round' stroke-linecap='round'/></svg>")
