@@ -249,7 +249,7 @@ h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing:
 /* Hero: the ECG paper strip is the page's one decorative element */
 .na-top {{ display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.8rem; }}
 .na-brand {{ font-weight: 700; font-size: 1.1rem; color: var(--ink); display: inline-flex; align-items: center; gap: 0.45rem; }}
-.na-brand svg {{ width: 3.1rem; height: 1.36rem; }}
+.na-brand svg {{ width: 1.92rem; height: 1.36rem; }}
 .na-top a {{ color: var(--clear); text-decoration: none; }}
 .na-top a:hover {{ text-decoration: underline; }}
 .na-hero h1 {{ font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.08; font-weight: 700; margin: 0 0 0.9rem 0; padding: 0; max-width: 17ch; }}
@@ -1933,18 +1933,19 @@ def logo_svg():
     and the baseline after it are in the site's coral flag colour ("Alert"); the shared
     stroke runs as a gradient from teal through soft slate-blue to coral.
     """
-    # Letters are about 0.6 of their first width (normal letter proportions), centred, with
-    # the baseline running in and out on either side. Crossbar starts where y = 15 meets the
-    # shared stroke: 29.66 + 6.54 * 10/22 = 32.63.
+    # Letters are about 0.6 of their first width (normal letter proportions), with a short
+    # baseline lead-in (x 12 to 20) and lead-out (to x 48.5, about 8 past the A's right leg).
+    # The view box is trimmed to that span. Crossbar starts where y = 15 meets the shared
+    # stroke: 29.66 + 6.54 * 10/22 = 32.63.
     common = "fill='none' stroke-width='2.3' stroke-linejoin='round' stroke-linecap='round'"
     return (
-        "<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
+        "<svg viewBox='10.5 0 39.5 28' role='img' aria-label='NeuroAlert logo'>"
         "<defs><linearGradient id='na-n-to-a' gradientUnits='userSpaceOnUse' x1='29.66' y1='25' x2='36.2' y2='3'>"
         f"<stop offset='0' stop-color='{CLEAR}'/><stop offset='0.5' stop-color='{LOGO_BLEND}'/>"
         f"<stop offset='1' stop-color='{FLAGGED}'/></linearGradient></defs>"
-        f"<path d='M1 15 L20 15 L24.74 3 L29.66 25' stroke='{CLEAR}' {common}/>"            # baseline in, then the N
+        f"<path d='M12 15 L20 15 L24.74 3 L29.66 25' stroke='{CLEAR}' {common}/>"           # baseline in, then the N
         f"<path d='M29.66 25 L36.2 3' stroke='url(#na-n-to-a)' {common}/>"                  # shared stroke, N into A
-        f"<path d='M36.2 3 L43.7 25 M32.63 15 L63 15' stroke='{FLAGGED}' {common}/>"        # A, crossbar, baseline out
+        f"<path d='M36.2 3 L43.7 25 M32.63 15 L48.5 15' stroke='{FLAGGED}' {common}/>"      # A, crossbar, baseline out
         "</svg>"
     )
 
