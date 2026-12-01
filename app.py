@@ -1924,15 +1924,20 @@ def logo_svg(color=CLEAR):
     it is both the N's right leg and the A's left leg. The A's right leg falls past the
     baseline and ends low. The baseline restarts where it crosses the shared stroke and
     runs to the right edge, forming the A's crossbar.
+
+    The letters (including the A's crossbar) are drawn heavier and in full colour; the
+    baseline on either side is thinner and lighter, so N and A stand out from the trace.
     """
-    trace = ("M1 15 L10.3 15 "             # baseline in from the left
-             "L18.2 3 L26.4 25 "           # N: up from the baseline, diagonal down
-             "L37.3 3 "                    # shared stroke: N's right leg = A's left leg
-             "L49.8 25")                   # A's right leg, ending below the baseline
-    crossbar = "M31.35 15 L63 15"          # baseline again: the A's crossbar, out to the right
+    baseline = ("M1 15 L10.3 15 "          # baseline in from the left
+                "M44.1 15 L63 15")         # baseline out to the right, after the A
+    letters = ("M10.3 15 L18.2 3 L26.4 25 "  # N: up from the baseline, diagonal down
+               "L37.3 3 "                    # shared stroke: N's right leg = A's left leg
+               "L49.8 25 "                   # A's right leg, ending below the baseline
+               "M31.35 15 L44.1 15")         # A's crossbar, on the baseline
+    common = "fill='none' stroke-linejoin='round' stroke-linecap='round'"
     return (f"<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
-            f"<path d='{trace} {crossbar}' fill='none' stroke='{color}' stroke-width='2.3' "
-            f"stroke-linejoin='round' stroke-linecap='round'/></svg>")
+            f"<path d='{baseline}' stroke='{color}' stroke-opacity='0.45' stroke-width='1.5' {common}/>"
+            f"<path d='{letters}' stroke='{color}' stroke-width='3.2' {common}/></svg>")
 
 
 def render_hero():
