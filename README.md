@@ -1,142 +1,137 @@
-# 🧠 NeuroAlert  
-### Predicting Seizures Before They Strike  
+# 🧠 NeuroAlert
 
-> *Transforming epilepsy care from reactive detection to predictive prevention.*
+**Seizure-risk screening from ECG heart-rate variability: a research prototype.**
 
----
+[**Live demo**](https://parthkapoorrr-neuro-alert-demo.hf.space/) · [How it works](#how-it-works) · [Results on a real recording](#results-on-a-real-recording) · [Run it locally](#run-it-locally)
 
-## 🚀 Overview
+> **Try it in one click:** open the [live demo](https://parthkapoorrr-neuro-alert-demo.hf.space/), press **"No EDF file? Try a sample recording"**, then **Analyze**. The sample is real hospital ECG with one recorded seizure. (The demo runs on a free server that sleeps when unused, so the first load can take about a minute.)
 
-**NeuroAlert** is a first-of-its-kind **AI + Heuristic ECG-based system** that predicts epileptic seizures **up to 10 minutes before onset**.  
-Built on the principle that seizures disrupt both brain and heart function, NeuroAlert analyzes **Heart Rate Variability (HRV)** biomarkers extracted from ECG signals to detect early autonomic changes.
-
-Unlike traditional EEG-based systems that are invasive and impractical for continuous use, NeuroAlert is **non-invasive, explainable, and personalized** — turning everyday ECG data into actionable clinical foresight.
+![NeuroAlert result on the sample recording](docs/result.jpg)
 
 ---
 
-## 🎯 Key Features
+## Why ECG
 
-- ⚙️ **Hybrid Adaptive Model** – Combines ML (XGBoost, 60%) with a Heuristic Engine (40%) for reliability and interpretability.  
-- 💓 **HRV Biomarker Analysis** – Extracts and evaluates 15 biomarkers (SDNN, RMSSD, LF/HF, etc.) from 2-minute ECG windows.  
-- 🧠 **Patient-Specific Baselines** – Automatically learns and adapts thresholds per patient using the first 10 minutes of ECG.  
-- 🔍 **Explainable AI** – Each alert cites the biomarker deviations that triggered it (e.g., LF/HF spike, HR surge).  
-- ⏱️ **10-Minute Predictive Window** – Forecasts pre-ictal activity ahead of seizure onset.  
-- 💻 **Streamlit Web App** – Intuitive dashboard with dual ECG visualization, biomarker trends, and risk timeline.  
-- 🧩 **Clinically Deployable** – Runs on CPU, 200 MB file upload limit, low-resource compatible.
+Seizures often change heart rhythm through the autonomic nervous system: heart rate, beat-to-beat variability and the balance between sympathetic and parasympathetic activity can shift around a seizure. Most seizure research uses scalp EEG (19–32 electrodes and a clinical setup), while a single ECG lead is comfortable, cheap, and already in many wearables.
 
----
+NeuroAlert explores whether **patient-specific changes in heart-rate variability (HRV)** can flag seizure risk, and explains every alert in plain terms (for example *"SDNN 212 ms vs this patient's limit of 124 ms"*).
 
-## 🧬 Technical Stack
+## How it works
 
-| Stage | Core Techniques | Tools |
-|--------|----------------|-------|
-| **Data Acquisition** | EDF import, channel extraction | `MNE`, `NeuroKit2` |
-| **Feature Extraction** | 15 HRV biomarkers + normalization | `NeuroKit2`, `NumPy`, `pandas` |
-| **ML Model Training** | Gradient Boosting, GroupKFold CV | `XGBoost`, `scikit-learn` |
-| **Calibration** | Isotonic regression + temporal smoothing | `scikit-learn` |
-| **Heuristic Engine** | Adaptive, patient-specific rule set | `NumPy` |
-| **Visualization** | ECG plots, biomarker dashboard | `Streamlit`, `Plotly` |
-| **Deployment** | Local or cloud web app | `Streamlit`, `joblib`, `Git` |
+```mermaid
+flowchart LR
+    A[EDF recording] --> B[ECG channel<br/>auto-detected, 256 Hz]
+    B --> C[50/60 Hz notch +<br/>0.5–40 Hz zero-phase band-pass]
+    C --> D[Pan–Tompkins<br/>R-peak detection]
+    D --> E{Signal-quality<br/>index}
+    E -- noisy --> X[segment skipped]
+    E -- clean --> F[15 HRV features<br/>per 2-min segment]
+    F --> G[XGBoost<br/>probability]
+    F --> H[Patient-adaptive rules<br/>vs first 10 min]
+    G --> I[Confidence-weighted<br/>fusion]
+    H --> I
+    I --> J[Temporal smoothing<br/>≥ 2 flagged segments]
+    J --> K[Risk + reasons]
+```
 
----
+| Stage | What it does |
+|---|---|
+| **Pre-processing** | Finds the ECG/EKG channel, resamples to 256 Hz, removes 50/60 Hz mains noise and the DC offset, band-passes 0.5–40 Hz without phase shift. |
+| **Beat detection** | Full Pan–Tompkins (band-pass, derivative, squaring, moving-window integration, adaptive dual thresholds, search-back), then physiological RR checks (30–200 bpm). |
+| **Signal quality** | Five sub-scores (kurtosis, skewness, QRS-band power, baseline wander, RR consistency). Segments below 0.3 are skipped rather than guessed. |
+| **Features** | 15 per 2-minute segment (1-minute hop): mean RR, SDNN, RMSSD, SDSD, pNN50, mean HR, LF and HF power, LF/HF, signal amplitude statistics, beat count, RR range, median RR. Missing spectral features are imputed and the segment's confidence is lowered. |
+| **Patient-adaptive rules** | A baseline is learned from the first 10 minutes. Smooth (sigmoid) scores for rises in SDNN and RMSSD, LF/HF shifts, sudden heart-rate jumps and bradycardia, with limits of baseline mean + *k*·SD. |
+| **Fusion** | `score = α·AI + (1 − α)·rules`, where α (default 0.6) shrinks when the model is unsure; disagreements are flagged as *conflicting signals*. |
+| **Smoothing** | A 10-minute window is high risk only if at least 2 of its 9 segments are flagged, which cuts one-off false alarms. |
 
-## ⚡ Installation
+The app also shows the full recording with known seizures overlaid, per-segment mini-ECGs and biomarkers, trends across segments, and CSV/PDF reports.
+
+![ECG view with the recorded seizure marked in red](docs/ecg-window.jpg)
+
+## Results on a real recording
+
+[`evaluate_recording.py`](evaluate_recording.py) slides the 10-minute window across a whole recording using the app's own functions and default settings. On the bundled sample (patient PN00, recording 4, 35 minutes, seizure at 16.8–18.0 min):
+
+```text
+python evaluate_recording.py sample_data/PN00-4_ECG.edf
+```
+
+| Window (min) | Relation to seizure | Flagged segments | Mean AI prob. | Mean rule score | Verdict |
+|---|---|---|---|---|---|
+| 0–10 | before (baseline period) | 0 / 9 | 0.93 | 0.03 | low |
+| 4–14 | before, ends 2.8 min ahead | 0 / 9 | 0.93 | 0.00 | low |
+| 6–16 | before, ends 0.8 min ahead | 2 / 9 | 0.94 | 0.08 | **high** |
+| 10–20 | contains the seizure | 5 / 9 | 0.96 | 0.26 | **high** |
+| 13–23 | contains the seizure | 7 / 9 | 0.95 | 0.36 | **high** |
+| 25–35 | after the seizure | 1 / 9 | 0.94 | 0.09 | low |
+
+Across all 26 one-minute steps, 11 of 11 windows containing the seizure and 7 of 8 windows after it were flagged, against 1 of 7 windows before it.
+
+**What this shows, honestly:**
+
+- **The signal-processing and rule layer works on real ECG.** Heart rate (62 bpm) and HRV are tracked cleanly; the rule score sits near 0 in the calm stretch and rises to about 0.36 during and after the seizure, with explanations such as SDNN and LF/HF far above this patient's own limits. It stays raised for several minutes afterwards, as expected after a seizure.
+- **The bundled ML model does not yet discriminate on real data.** It was trained on *synthetic* HRV feature vectors ([`generate_synthetic_training_data.py`](generate_synthetic_training_data.py)) and gives 0.93–0.96 in every window. Some of its synthetic feature scales do not match real ECG (for example, beats per segment and signal amplitude units). The AUC of 0.9995 in [`model_metadata.json`](model_metadata.json) is measured on that synthetic test split and says nothing about real-world performance.
+- **No early warning on this recording.** The seizure is flagged while it happens, but the only window ending before onset that is flagged ends 0.8 min ahead, not 10 minutes.
+- **One recording with one seizure** is a walkthrough, not an accuracy estimate, and its baseline comes from the same recording. NeuroAlert is not clinically validated and is not a medical device.
+
+![Segment-by-segment results with reasons](docs/segments.jpg)
+
+## Roadmap
+
+1. **Train and test on real ECG.** The Siena Scalp EEG Database has EKG channels for most of its 14 patients and 47 seizures; train with leave-one-patient-out splits so the model is always tested on unseen patients.
+2. **Evaluate like seizure-prediction studies do:** sensitivity, false alarms per hour and warning time, with post-seizure periods excluded.
+3. **Temporal models** (for example LSTM or temporal convolution) over sequences of HRV features.
+4. **Wearable input:** stream single-lead ECG (or PPG) from a wearable and compute features on-device.
+5. **Clinical validation** with hospital partners, then regulatory review (CDSCO / FDA).
+
+## Run it locally
+
+The pinned versions in `requirements.txt` are tested with Python 3.10.
 
 ```bash
-# Clone repository
-git clone https://github.com/<yourusername>/NeuroAlert.git
-cd NeuroAlert
-
-# Create environment (recommended)
-python -m venv venv
-source venv/bin/activate   # or venv\Scripts\activate on Windows
-
-# Install dependencies
+git clone https://github.com/parthkapoorrr/neuro-alert-demo.git
+cd neuro-alert-demo
+git lfs pull                      # model files and the sample recording are stored with Git LFS
+python -m venv .venv
+source .venv/bin/activate         # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-# Launch the Streamlit app
 streamlit run app.py
-📁 Repository Structure
-bash
-Copy code
-NeuroAlert/
-│
-├── app.py                     # Main Streamlit web application
-├── model/
-│   ├── neuroalert_hybrid_ecg_only.pkl   # Trained hybrid model
-│   ├── scaler.pkl                       # StandardScaler for normalization
-│
-├── data/
-│   ├── sample_edf_files/                # Example EDF inputs
-│   └── Seizures-list-PNxx.txt           # Ground truth annotations
-│
-├── assets/
-│   └── visuals/                         # UI assets and reference diagrams
-│
-├── requirements.txt
-└── README.md
-🧩 How It Works
-Upload an .edf ECG file.
+```
 
-Signal Parsing: MNE reads and preprocesses ECG data.
+Or with Docker:
 
-HRV Extraction: 15 biomarkers computed for 2-minute windows.
+```bash
+docker build -t neuroalert .
+docker run -p 8501:8501 neuroalert
+```
 
-AI Inference: XGBoost model predicts seizure probability.
+## Repository
 
-Heuristic Check: Physiological rules verify anomalies.
+| Path | What it is |
+|---|---|
+| [`app.py`](app.py) | Streamlit app: signal processing, features, rules, fusion, charts, reports |
+| [`evaluate_recording.py`](evaluate_recording.py) | Runs the app's analysis over a whole EDF file and compares it with the known seizure times |
+| [`train_model.py`](train_model.py) | Trains the XGBoost model (randomized search for recall, isotonic calibration) |
+| [`generate_synthetic_training_data.py`](generate_synthetic_training_data.py) | Synthetic HRV feature vectors used to train the current model |
+| `neuroalert_hybrid_ecg_only.pkl`, `scaler.pkl` | The deployed model and its feature scaler |
+| [`model_metadata.json`](model_metadata.json) | Feature list and metrics on the synthetic test split |
+| `sample_data/PN00-4_ECG.edf` | Sample recording (ECG channel only, see below) |
+| `.streamlit/config.toml` | Upload limit (500 MB) and theme |
 
-Fusion Logic: Weighted blend (60% AI + 40% Heuristic).
+## Data and credits
 
-Output: 10-minute pre-ictal risk score, visualization, and biomarker trends.
+The sample recording is the EKG channel of recording **PN00-4** from the **Siena Scalp EEG Database** on PhysioNet, used under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) licence. Only the EKG channel was kept; the signal values are unchanged apart from EDF re-encoding.
 
-🔒 Intellectual Property
-The NeuroAlert architecture is protected under proprietary innovation in:
+- Detti, P. (2020). *Siena Scalp EEG Database* (version 1.0.0). PhysioNet. https://doi.org/10.13026/5d4a-j060
+- Detti, P., Vatti, G., Zabalo Manrique de Lara, G. (2020). EEG Synchronization Analysis for Seizure Prediction: A Study on Data of Noninvasive Recordings. *Processes*, 8(7), 846.
+- Goldberger, A. et al. (2000). PhysioBank, PhysioToolkit, and PhysioNet. *Circulation*, 101(23), e215–e220.
 
-Adaptive HRV baseline calibration
+The seizure times built into the app come from the database's published seizure lists.
 
-AI + Heuristic fusion for seizure prediction
+## Author
 
-Explainable biomarker-driven alerts
+**Parth Kapoor**: technical lead (AI architecture, signal processing, Streamlit app, integration).
 
-Temporal risk consensus algorithm
+---
 
-Innovation Class: Non-invasive ECG-based predictive neurocardiology.
-
-⚖️ Competitive Edge
-Competitor	Modality	Focus	Limitation	NeuroAlert Advantage
-Empatica	EDA + motion	Detection	No prediction	ECG-based, predictive
-BioSerenity	EEG	Monitoring	Complex setup	Simple, scalable
-Seer Medical	EEG + video	Diagnosis	Offline	Real-time
-NeuroAlert	ECG HRV	Prediction	—	Adaptive, explainable
-
-🧭 Features:
-
-10-minute sliding analysis window
-
-Real-time biomarker visualization
-
-Seizure event overlays from annotation files
-
-📊 Performance Metrics
-Metric	Value (v12 Hybrid Model)
-AUC (ROC)	0.74
-Specificity	72%
-Sensitivity	44%
-F1 Score	0.56
-False Alarm Reduction	60–80%
-
-🌍 Future Roadmap
-LSTM-based temporal modeling for continuous trends.
-
-Integration into ECG wearable hardware.
-
-Clinical trials with affiliated hospitals.
-
-Regulatory validation (CDSCO / FDA).
-
-Publication and IP filing.
-
-👥 Contributors
-Name - Role
-Parth Kapoor - Technical Lead — AI architecture, Streamlit app, integration
+*For research and education only. Not a medical device and not for diagnosis or treatment decisions.*

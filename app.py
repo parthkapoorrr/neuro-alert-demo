@@ -1,28 +1,24 @@
 """
-╔══════════════════════════════════════════════════════════════════════════════╗
-║                               🧠 NEUROALERT - PRODUCTION v2.1                ║
-║                      AI + Adaptive Heuristic Seizure Risk Prediction           ║
-║                                                                              ║
-║ HOW TO RUN:                                                                  ║
-║   1. pip install -r requirements.txt                                         ║
-║   2. streamlit run app.py                                                    ║
-║                                                                              ║
-║ REQUIREMENTS (see requirements.txt):                                         ║
-║   - streamlit, numpy, pandas, scipy, plotly, mne, scikit-learn, joblib     ║
-║   - Optional for PDF Export: reportlab                                       ║
-║                                                                              ║
-║ CONFIGURATION:                                                               ║
-║   - This app is configured via the sidebar controls.                         ║
-║   - Model files (neuroalert_hybrid_ecg_only.pkl, scaler.pkl) must be local.  ║
-║                                                                              ║
-╚══════════════════════════════════════════════════════════════════════════════╝
+NeuroAlert v3.0: ECG / heart-rate-variability seizure-risk screening (research prototype)
+
+Pipeline: EDF -> ECG channel -> powerline notch + bandpass -> Pan-Tompkins R-peaks
+-> signal-quality gate -> 15 HRV features per 2-min segment -> XGBoost probability
++ patient-adaptive rules -> confidence-weighted fusion -> temporal smoothing.
+
+Run locally:
+    pip install -r requirements.txt
+    streamlit run app.py
+
+Model files (neuroalert_hybrid_ecg_only.pkl, scaler.pkl) must sit next to this file.
+A sample recording ships in sample_data/ so the app can be tried without an EDF file.
+Research and educational use only. Not a medical device.
 """
 
 import streamlit as st
 import numpy as np
 import pandas as pd
 from scipy import signal
-from scipy.signal import butter, sosfilt, find_peaks
+from scipy.signal import butter, sosfilt, sosfiltfilt, find_peaks
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pickle
@@ -58,14 +54,36 @@ except ImportError:
 # ============================================================================
 # CONFIGURATION - Default values (now controlled by sidebar)
 # ============================================================================
-BASELINE_DURATION_MIN_DEFAULT = 5.0
+BASELINE_DURATION_MIN_DEFAULT = 10.0
 ALPHA_AI_WEIGHT_DEFAULT = 0.6
 ADAPTIVE_THRESHOLD_MULTIPLIER_DEFAULT = 2.0
-MIN_BASELINE_PEAKS = 30
-MIN_SEGMENT_PEAKS = 10
+MIN_BASELINE_PEAKS = 50
+MIN_SEGMENT_PEAKS = 15
 CONFIDENCE_THRESHOLD_DEFAULT = 0.65
 DEMO_MODE_STEP_SIZE_MIN = 1.0
 DEMO_MODE_DELAY_SEC = 3
+ANALYSIS_SEGMENT_DURATION_SEC = 120
+ANALYSIS_SEGMENT_OVERLAP_SEC = 60
+
+# Bundled sample recording (ECG channel of PN00-4, Siena Scalp EEG Database, CC BY 4.0)
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+SAMPLE_EDF_PATH = os.path.join(APP_DIR, "sample_data", "PN00-4_ECG.edf")
+SAMPLE_DEFAULT_WINDOW_START_MIN = 10.0  # 10-20 min contains the recorded seizure (16.8-18.0 min)
+GITHUB_URL = "https://github.com/parthkapoorrr/neuro-alert-demo"
+
+V_TO_MV = 1000.0  # MNE reads EDF signals in volts; charts and read-outs show millivolts
+
+# Signal Quality Index thresholds
+SQI_REJECT_THRESHOLD = 0.3
+SQI_LOW_CONFIDENCE_THRESHOLD = 0.5
+SQI_BASELINE_THRESHOLD = 0.4
+
+# Population median fallbacks for feature imputation
+POPULATION_MEDIANS = {
+    'lf_power': 400.0,
+    'hf_power': 200.0,
+    'lf_hf_ratio': 1.5,
+}
 
 # Color palette (Pastel Pink Theme)
 PRIMARY_COLOR = '#db7093'    # Darker pink
@@ -90,12 +108,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"  # Reverted to always expanded
 )
 
-# CRITICAL: Increase upload limit to 500MB
-try:
-    st.set_option('server.maxUploadSize', 500)
-except Exception as e:
-    # st.warning(f"Could not set maxUploadSize: {e}")
-    pass
+# Upload limit (500 MB) and theme are set in .streamlit/config.toml
 
 # ============================================================================
 # EMBEDDED SEIZURE DATABASE (for ground truth validation)
@@ -311,9 +324,32 @@ def butter_bandpass(lowcut, highcut, fs, order=5):
     return sos
 
 def bandpass_filter(data, lowcut, highcut, fs, order=5):
+    """
+    Zero-phase band-pass. The median is removed first: EDF ECG often sits on a large
+    DC offset, and a one-directional filter turns that offset into a big start-up
+    transient at the beginning of every segment.
+    """
     sos = butter_bandpass(lowcut, highcut, fs, order=order)
-    y = sosfilt(sos, data)
-    return y
+    data = np.asarray(data, dtype=np.float64)
+    return sosfiltfilt(sos, data - np.median(data))
+
+def notch_filter(data, freq, fs, Q=30):
+    """Remove powerline interference at a specific frequency."""
+    if freq >= fs / 2:
+        return data
+    from scipy.signal import iirnotch
+    b, a = iirnotch(freq, Q, fs)
+    return sosfilt(np.array([[b[0], b[1], b[2], 1.0, a[1], a[2]]]), data)
+
+def remove_powerline(data, fs):
+    """Remove both 50 Hz and 60 Hz powerline interference."""
+    from scipy.signal import iirnotch, filtfilt
+    cleaned = data.copy()
+    for freq in [50.0, 60.0]:
+        if freq < fs / 2:
+            b, a = iirnotch(freq, 30, fs)
+            cleaned = filtfilt(b, a, cleaned)
+    return cleaned
 
 def resample_signal(signal_data, original_fs, target_fs=256):
     if original_fs == target_fs:
@@ -324,37 +360,372 @@ def resample_signal(signal_data, original_fs, target_fs=256):
     return resampled, target_fs
 
 # ============================================================================
+# PAN-TOMPKINS QRS DETECTOR
+# ============================================================================
+
+def pan_tompkins_detector(ecg_signal, fs):
+    """
+    Pan-Tompkins QRS detection algorithm (Pan & Tompkins, 1985).
+
+    Full pipeline: bandpass(5-15Hz) -> derivative -> squaring ->
+    moving-window integration -> adaptive dual-threshold -> search-back
+    -> RR validation.
+
+    Returns indices of detected R-peaks in the original signal.
+    """
+    ecg = np.array(ecg_signal, dtype=np.float64).flatten()
+    ecg = ecg - np.median(ecg)  # remove DC offset so it can't masquerade as a QRS at the segment start
+    n_samples = len(ecg)
+
+    if n_samples < int(2 * fs):
+        peaks, _ = find_peaks(ecg, height=np.mean(ecg) + 0.5 * np.std(ecg),
+                              distance=max(1, int(0.6 * fs)))
+        return peaks
+
+    # Stage 1: Bandpass filter (5-15 Hz) — isolates QRS energy (zero-phase, no start-up transient)
+    nyq = 0.5 * fs
+    low = 5.0 / nyq
+    high = min(15.0 / nyq, 0.99)
+    if low >= high:
+        low = 0.1 * high
+    sos_bp = butter(2, [low, high], btype='band', output='sos')
+    bp_filtered = sosfiltfilt(sos_bp, ecg)
+
+    # Stage 2: Five-point derivative filter
+    h_deriv = np.array([-1, -2, 0, 2, 1]) * (fs / 8.0)
+    deriv = np.convolve(bp_filtered, h_deriv, mode='same')
+
+    # Stage 3: Squaring
+    squared = deriv ** 2
+
+    # Stage 4: Moving-window integration (~150 ms window)
+    win_width = max(1, int(round(0.150 * fs)))
+    integrator = np.convolve(squared, np.ones(win_width) / win_width, mode='same')
+
+    # Stage 5 & 6: Adaptive thresholding with learning phase
+    learn_samples = int(2.0 * fs)
+    learn_seg = integrator[:learn_samples]
+
+    spki = np.max(learn_seg) * 0.25
+    npki = np.mean(learn_seg) * 0.50
+    threshold_i1 = npki + 0.25 * (spki - npki)
+    threshold_i2 = 0.5 * threshold_i1
+
+    bp_learn = np.abs(bp_filtered[:learn_samples])
+    spkf = np.max(bp_learn) * 0.25
+    npkf = np.mean(bp_learn) * 0.50
+    threshold_f1 = npkf + 0.25 * (spkf - npkf)
+    threshold_f2 = 0.5 * threshold_f1
+
+    refractory_samples = int(0.200 * fs)
+    rr_history = []
+    rr_average1 = fs
+    rr_average2 = fs
+    rr_low_limit = int(0.92 * rr_average2)
+    rr_high_limit = int(1.16 * rr_average2)
+    rr_missed_limit = int(1.66 * rr_average2)
+
+    detected_peaks = []
+
+    min_dist = max(1, int(0.25 * fs))
+    candidate_indices, _ = find_peaks(integrator, distance=min_dist)
+
+    for idx in candidate_indices:
+        if detected_peaks and (idx - detected_peaks[-1]) < refractory_samples:
+            continue
+
+        peak_val = integrator[idx]
+        is_qrs = False
+
+        if peak_val > threshold_i1:
+            search_left = max(0, idx - int(0.075 * fs))
+            search_right = min(n_samples, idx + int(0.075 * fs))
+            bp_segment = np.abs(bp_filtered[search_left:search_right])
+            if len(bp_segment) > 0 and np.max(bp_segment) > threshold_f1:
+                is_qrs = True
+
+        if is_qrs:
+            refine_left = max(0, idx - int(0.150 * fs))
+            refine_right = min(n_samples, idx + int(0.150 * fs))
+            local_ecg = ecg[refine_left:refine_right]
+            if len(local_ecg) == 0:
+                continue
+            r_peak = refine_left + np.argmax(local_ecg)
+
+            if detected_peaks and abs(r_peak - detected_peaks[-1]) < refractory_samples:
+                continue
+
+            detected_peaks.append(r_peak)
+            spki = 0.125 * peak_val + 0.875 * spki
+            spkf = 0.125 * np.max(np.abs(bp_filtered[refine_left:refine_right])) + 0.875 * spkf
+        else:
+            npki = 0.125 * peak_val + 0.875 * npki
+            bp_left = max(0, idx - int(0.075 * fs))
+            bp_right = min(n_samples, idx + int(0.075 * fs))
+            bp_val = np.max(np.abs(bp_filtered[bp_left:bp_right])) if bp_right > bp_left else 0
+            npkf = 0.125 * bp_val + 0.875 * npkf
+
+        threshold_i1 = npki + 0.25 * (spki - npki)
+        threshold_i2 = 0.5 * threshold_i1
+        threshold_f1 = npkf + 0.25 * (spkf - npkf)
+        threshold_f2 = 0.5 * threshold_f1
+
+        # RR tracking & search-back
+        if len(detected_peaks) >= 2:
+            rr_last = detected_peaks[-1] - detected_peaks[-2]
+            rr_history.append(rr_last)
+            if len(rr_history) > 8:
+                rr_history = rr_history[-8:]
+            rr_average1 = np.mean(rr_history)
+            regular_rrs = [rr for rr in rr_history if rr_low_limit < rr < rr_high_limit]
+            if regular_rrs:
+                rr_average2 = np.mean(regular_rrs)
+            rr_low_limit = int(0.92 * rr_average2)
+            rr_high_limit = int(1.16 * rr_average2)
+            rr_missed_limit = int(1.66 * rr_average2)
+
+            if rr_last > rr_missed_limit:
+                search_start = detected_peaks[-2] + refractory_samples
+                search_end = detected_peaks[-1] - refractory_samples
+                if search_end > search_start:
+                    sb_segment = integrator[search_start:search_end]
+                    sb_candidates, _ = find_peaks(sb_segment, distance=min_dist)
+                    for sb_idx in sb_candidates:
+                        abs_idx = search_start + sb_idx
+                        if integrator[abs_idx] > threshold_i2:
+                            sb_left = max(0, abs_idx - int(0.075 * fs))
+                            sb_right = min(n_samples, abs_idx + int(0.075 * fs))
+                            bp_seg = np.abs(bp_filtered[sb_left:sb_right])
+                            if len(bp_seg) > 0 and np.max(bp_seg) > threshold_f2:
+                                ref_l = max(0, abs_idx - int(0.150 * fs))
+                                ref_r = min(n_samples, abs_idx + int(0.150 * fs))
+                                local_e = ecg[ref_l:ref_r]
+                                if len(local_e) > 0:
+                                    sb_peak = ref_l + np.argmax(local_e)
+                                    detected_peaks.append(sb_peak)
+                                    spki = 0.25 * integrator[abs_idx] + 0.75 * spki
+                                    break
+
+    detected_peaks = sorted(set(detected_peaks))
+    qrs_peaks = np.array(detected_peaks, dtype=int)
+
+    # Stage 7: RR-interval physiological validation (0.3-2.0s = 30-200 BPM)
+    if len(qrs_peaks) > 2:
+        valid = [qrs_peaks[0]]
+        for i in range(1, len(qrs_peaks)):
+            rr_sec = (qrs_peaks[i] - valid[-1]) / fs
+            if 0.3 <= rr_sec <= 2.0:
+                valid.append(qrs_peaks[i])
+            elif rr_sec > 2.0:
+                valid.append(qrs_peaks[i])
+        qrs_peaks = np.array(valid, dtype=int)
+
+    return qrs_peaks
+
+# ============================================================================
+# SIGNAL QUALITY INDEX (SQI)
+# ============================================================================
+
+def compute_signal_quality_index(ecg_segment, fs):
+    """
+    Multi-metric Signal Quality Index for artifact rejection.
+
+    Computes 5 sub-indices:
+      kSQI  - kurtosis (QRS creates high kurtosis, 5-40 is clean)
+      sSQI  - skewness (extreme = baseline wander/saturation)
+      pSQI  - power ratio in QRS band vs total
+      basSQI - baseline stability
+      cSQI  - R-peak consistency (CV of RR intervals)
+
+    Returns (sqi_score: float 0-1, sqi_metrics: dict)
+    """
+    from scipy.stats import kurtosis, skew
+
+    ecg = np.array(ecg_segment, dtype=np.float64).flatten()
+    ecg = ecg - np.median(ecg)  # DC offset says nothing about quality
+    n = len(ecg)
+
+    if n < int(fs * 2):
+        return 0.0, {'kSQI': 0, 'sSQI': 0, 'pSQI': 0, 'basSQI': 0, 'cSQI': 0, 'composite': 0}
+
+    # Shape statistics are taken on the 0.5-40 Hz band-passed ECG, as is standard for kSQI/sSQI
+    try:
+        ecg_bp = bandpass_filter(ecg, 0.5, 40, fs, order=3) if fs > 80 else ecg
+    except Exception:
+        ecg_bp = ecg
+
+    # kSQI: Kurtosis — clean ECG has kurtosis 5-40
+    k = kurtosis(ecg_bp, fisher=True)
+    if 5 <= k <= 40:
+        k_sqi = 1.0
+    elif k < 5:
+        k_sqi = max(0, k / 5.0)
+    else:
+        k_sqi = max(0, 1.0 - (k - 40) / 60.0)
+
+    # sSQI: Skewness — clean ECG has moderate skewness
+    s = abs(skew(ecg_bp))
+    s_sqi = max(0, 1.0 - s / 3.0)
+
+    # pSQI: Power ratio in QRS band (5-15 Hz) vs total (5-40 Hz)
+    try:
+        nperseg = min(256, n // 2)
+        if nperseg >= 4:
+            freqs, psd = signal.welch(ecg, fs=fs, nperseg=nperseg)
+            qrs_band = (freqs >= 5) & (freqs <= 15)
+            total_band = (freqs >= 5) & (freqs <= 40)
+            qrs_power = np.trapz(psd[qrs_band], freqs[qrs_band]) if np.any(qrs_band) else 0
+            total_power = np.trapz(psd[total_band], freqs[total_band]) if np.any(total_band) else 1e-9
+            p_sqi = min(1.0, qrs_power / max(total_power, 1e-9))
+        else:
+            p_sqi = 0.5
+    except:
+        p_sqi = 0.5
+
+    # basSQI: Baseline stability — low-pass at 1 Hz, check amplitude variation
+    try:
+        nyq = 0.5 * fs
+        if 1.0 / nyq < 1.0:
+            sos_lp = butter(2, 1.0 / nyq, btype='low', output='sos')
+            baseline = sosfiltfilt(sos_lp, ecg)
+            baseline_var = np.std(baseline)
+            signal_amp = np.std(ecg)
+            ratio = baseline_var / max(signal_amp, 1e-9)
+            bas_sqi = max(0, 1.0 - ratio * 2.0)
+        else:
+            bas_sqi = 0.5
+    except:
+        bas_sqi = 0.5
+
+    # cSQI: R-peak consistency — CV of RR intervals
+    try:
+        peaks = pan_tompkins_detector(ecg, fs)
+        if len(peaks) > 3:
+            rr = np.diff(peaks) / fs
+            cv = np.std(rr) / max(np.mean(rr), 1e-9)
+            c_sqi = max(0, 1.0 - cv / 0.5)
+        else:
+            c_sqi = 0.2
+    except:
+        c_sqi = 0.2
+
+    # Weighted composite
+    composite = 0.3 * p_sqi + 0.25 * k_sqi + 0.2 * c_sqi + 0.15 * bas_sqi + 0.1 * s_sqi
+    composite = float(np.clip(composite, 0, 1))
+
+    metrics = {
+        'kSQI': round(k_sqi, 3), 'sSQI': round(s_sqi, 3),
+        'pSQI': round(p_sqi, 3), 'basSQI': round(bas_sqi, 3),
+        'cSQI': round(c_sqi, 3), 'composite': round(composite, 3)
+    }
+    return composite, metrics
+
+# ============================================================================
+# FEATURE IMPUTATION
+# ============================================================================
+
+def impute_missing_features(features, feature_mask, baseline_metrics=None):
+    """
+    Replace NaN features with baseline means or population medians.
+    Returns (imputed_features, confidence_modifier).
+
+    confidence_modifier:
+      1.0 = all features valid
+      0.7 = frequency features imputed from baseline
+      0.5 = frequency features imputed from population defaults
+    """
+    imputed = features.copy()
+    confidence = 1.0
+
+    # Feature indices: 6=lf_power, 7=hf_power, 8=lf_hf_ratio
+    freq_indices = [6, 7, 8]
+    freq_keys = ['lf_power', 'hf_power', 'lf_hf_ratio']
+
+    any_freq_missing = any(not feature_mask[i] for i in freq_indices if i < len(feature_mask))
+
+    if any_freq_missing:
+        if baseline_metrics and 'LFHF' in baseline_metrics:
+            lfhf_mean = baseline_metrics['LFHF'].get('mean', np.nan)
+            if not np.isnan(lfhf_mean):
+                if 6 < len(imputed) and not feature_mask[6]:
+                    imputed[6] = POPULATION_MEDIANS['lf_power']
+                if 7 < len(imputed) and not feature_mask[7]:
+                    imputed[7] = POPULATION_MEDIANS['hf_power']
+                if 8 < len(imputed) and not feature_mask[8]:
+                    imputed[8] = lfhf_mean
+                confidence = 0.7
+            else:
+                for idx, key in zip(freq_indices, freq_keys):
+                    if idx < len(imputed) and not feature_mask[idx]:
+                        imputed[idx] = POPULATION_MEDIANS[key]
+                confidence = 0.5
+        else:
+            for idx, key in zip(freq_indices, freq_keys):
+                if idx < len(imputed) and not feature_mask[idx]:
+                    imputed[idx] = POPULATION_MEDIANS[key]
+            confidence = 0.5
+
+    # Replace any remaining NaN with 0
+    imputed = np.nan_to_num(imputed, nan=0.0)
+
+    return imputed, confidence
+
+# ============================================================================
 # HRV FEATURE EXTRACTION (with LF/HF bug fix)
 # ============================================================================
 
 def extract_comprehensive_hrv_features(ecg_signal, fs=256):
     """
     Extract comprehensive HRV biomarkers from ECG segment.
-    CRITICAL: Handles LF/HF=0 bug with epsilon and NaN marking.
+
+    v3.0 improvements:
+      - Pan-Tompkins QRS detector (replaces naive find_peaks)
+      - Dual bandpass: 0.5-40 Hz for display, 5-15 Hz for peak detection
+      - Powerline removal (50/60 Hz notch)
+      - Signal Quality Index (SQI) per segment
+      - Feature mask tracking for imputation
+      - Minimum 60s for frequency domain analysis
     """
     ecg_signal = np.array(ecg_signal).flatten()
-    filtered_ecg = bandpass_filter(ecg_signal, 0.5, 40, fs, order=5)
-    peaks, _ = find_peaks(filtered_ecg, height=np.mean(filtered_ecg) + 0.5 * np.std(filtered_ecg), distance=int(0.6 * fs))
-    
+
+    # Remove powerline interference first
+    cleaned_ecg = remove_powerline(ecg_signal, fs)
+
+    # Dual bandpass: display filter (0.5-40 Hz) and QRS filter (5-15 Hz)
+    filtered_ecg = bandpass_filter(cleaned_ecg, 0.5, 40, fs, order=5)
+
+    # Pan-Tompkins R-peak detection on cleaned signal
+    peaks = pan_tompkins_detector(cleaned_ecg, fs)
+
+    # Compute SQI
+    sqi_score, sqi_metrics = compute_signal_quality_index(cleaned_ecg, fs)
+
     features = []
+    feature_mask = []  # True = valid, False = missing/imputed
     metrics = {}
-    
+
     if len(peaks) > 2:
         rr_intervals = np.diff(peaks) / fs * 1000  # ms
-        mean_rr = np.mean(rr_intervals)
-        sdnn = np.std(rr_intervals)
-        rmssd = np.sqrt(np.mean(np.diff(rr_intervals)**2))
-        sdsd = np.std(np.diff(rr_intervals))
-        nn50 = np.sum(np.abs(np.diff(rr_intervals)) > 50)
-        pnn50 = (nn50 / len(rr_intervals)) * 100 if len(rr_intervals) > 0 else 0
-        rr_range = np.max(rr_intervals) - np.min(rr_intervals)
+
+        # RR outlier rejection: keep only physiological intervals (300-2000 ms)
+        valid_rr = rr_intervals[(rr_intervals >= 300) & (rr_intervals <= 2000)]
+        if len(valid_rr) < 3:
+            valid_rr = rr_intervals  # fallback if too aggressive
+
+        mean_rr = np.mean(valid_rr)
+        sdnn = np.std(valid_rr)
+        rmssd = np.sqrt(np.mean(np.diff(valid_rr)**2)) if len(valid_rr) > 1 else 0
+        sdsd = np.std(np.diff(valid_rr)) if len(valid_rr) > 1 else 0
+        nn50 = np.sum(np.abs(np.diff(valid_rr)) > 50) if len(valid_rr) > 1 else 0
+        pnn50 = (nn50 / len(valid_rr)) * 100 if len(valid_rr) > 0 else 0
+        rr_range = np.max(valid_rr) - np.min(valid_rr)
         cv_rr = (sdnn / mean_rr) * 100 if mean_rr > 0 else 0
-        median_rr = np.median(rr_intervals)
-        mad_rr = np.median(np.abs(rr_intervals - median_rr))
+        median_rr = np.median(valid_rr)
+        mad_rr = np.median(np.abs(valid_rr - median_rr))
         mean_hr = 60000 / mean_rr if mean_rr > 0 else 0
-        min_hr = 60000 / np.max(rr_intervals) if np.max(rr_intervals) > 0 else 0
-        max_hr = 60000 / np.min(rr_intervals) if np.min(rr_intervals) > 0 else 0
-        
+        min_hr = 60000 / np.max(valid_rr) if np.max(valid_rr) > 0 else 0
+        max_hr = 60000 / np.min(valid_rr) if np.min(valid_rr) > 0 else 0
+
         metrics['Time Domain'] = {
             'Mean RR (ms)': mean_rr, 'SDNN (ms)': sdnn, 'RMSSD (ms)': rmssd,
             'SDSD (ms)': sdsd, 'NN50 (count)': nn50, 'pNN50 (%)': pnn50,
@@ -363,14 +734,16 @@ def extract_comprehensive_hrv_features(ecg_signal, fs=256):
             'Max HR (bpm)': max_hr
         }
         features.extend([mean_rr, sdnn, rmssd, sdsd, pnn50, mean_hr])
-        
-        # FREQUENCY DOMAIN with LF/HF bug fix
-        if len(rr_intervals) > 10:
-            time_rr = np.cumsum(rr_intervals) / 1000
-            if time_rr[-1] >= 30:  # Need at least 30 seconds
+        feature_mask.extend([True] * 6)
+
+        # FREQUENCY DOMAIN — require at least 60s for reliable LF estimation
+        freq_valid = False
+        if len(valid_rr) > 10:
+            time_rr = np.cumsum(valid_rr) / 1000
+            if time_rr[-1] >= 60:  # 60s minimum (was 30s)
                 time_uniform = np.arange(0, time_rr[-1], 0.25)
                 if len(time_uniform) >= 8:
-                    rr_uniform = np.interp(time_uniform, time_rr, rr_intervals)
+                    rr_uniform = np.interp(time_uniform, time_rr, valid_rr)
                     nperseg_val = min(256, len(rr_uniform) // 2)
                     if nperseg_val >= 4:
                         freqs, psd = signal.welch(rr_uniform, fs=4, nperseg=nperseg_val)
@@ -381,118 +754,124 @@ def extract_comprehensive_hrv_features(ecg_signal, fs=256):
                         lf_power = np.trapz(psd[lf_band], freqs[lf_band]) if np.any(lf_band) else 0
                         hf_power = np.trapz(psd[hf_band], freqs[hf_band]) if np.any(hf_band) else 0
                         total_power = vlf_power + lf_power + hf_power
-                        
-                        # CRITICAL FIX: Safe LF/HF computation with epsilon
+
                         hf_eps = 1e-9
                         if (lf_power + hf_power) < 1e-6:
-                            lf_hf_ratio = np.nan  # Mark as invalid if both very small
+                            lf_hf_ratio = np.nan
                         else:
                             lf_hf_ratio = lf_power / (hf_power + hf_eps)
-                        
+
                         lf_norm = (lf_power / (lf_power + hf_power)) * 100 if (lf_power + hf_power) > 0 else 0
                         hf_norm = (hf_power / (lf_power + hf_power)) * 100 if (lf_power + hf_power) > 0 else 0
-                        
+
                         metrics['Frequency Domain'] = {
                             'VLF Power (ms²)': vlf_power, 'LF Power (ms²)': lf_power,
                             'HF Power (ms²)': hf_power, 'Total Power (ms²)': total_power,
                             'LF norm (%)': lf_norm, 'HF norm (%)': hf_norm,
                             'LF/HF Ratio': lf_hf_ratio
                         }
-                        features.extend([lf_power, hf_power, lf_hf_ratio if not np.isnan(lf_hf_ratio) else 0])
-                    else:
-                        metrics['Frequency Domain'] = {'Error': 'Insufficient samples'}
-                        features.extend([0, 0, 0])
-                else:
-                    metrics['Frequency Domain'] = {'Error': 'Insufficient samples'}
-                    features.extend([0, 0, 0])
-            else:
-                metrics['Frequency Domain'] = {'Error': 'Insufficient duration'}
-                features.extend([0, 0, 0])
-        else:
-            metrics['Frequency Domain'] = {'Error': 'Insufficient RR intervals'}
-            features.extend([0, 0, 0])
-        
+                        features.extend([lf_power, hf_power, lf_hf_ratio if not np.isnan(lf_hf_ratio) else np.nan])
+                        feature_mask.extend([True, True, not np.isnan(lf_hf_ratio)])
+                        freq_valid = True
+
+        if not freq_valid:
+            metrics['Frequency Domain'] = {'Error': 'Insufficient data for frequency analysis'}
+            features.extend([np.nan, np.nan, np.nan])
+            feature_mask.extend([False, False, False])
+
         # NONLINEAR
         sd1 = np.sqrt(0.5 * rmssd**2)
-        sd2 = np.sqrt(2 * sdnn**2 - 0.5 * rmssd**2)
+        sd2_sq = 2 * sdnn**2 - 0.5 * rmssd**2
+        sd2 = np.sqrt(max(0, sd2_sq))
         sd_ratio = sd1 / sd2 if sd2 > 0 else 0
         metrics['Nonlinear'] = {'SD1 (ms)': sd1, 'SD2 (ms)': sd2, 'SD1/SD2 Ratio': sd_ratio}
-        
+
         # SIGNAL QUALITY
         signal_std = np.std(filtered_ecg)
         signal_max = np.max(np.abs(filtered_ecg))
         signal_mad = np.mean(np.abs(np.diff(filtered_ecg)))
+        # Displayed in mV; the model features below keep the original (volt) values
         metrics['Signal Quality'] = {
-            'Signal Std (mV)': signal_std, 'Peak Amplitude (mV)': signal_max,
-            'Mean Derivative': signal_mad, 'R-peaks Detected': len(peaks)
+            'Signal Std (mV)': signal_std * V_TO_MV, 'Peak Amplitude (mV)': signal_max * V_TO_MV,
+            'Mean Derivative': signal_mad, 'R-peaks Detected': len(peaks),
+            'SQI': sqi_score, **{f'SQI_{k}': v for k, v in sqi_metrics.items()}
         }
         features.extend([signal_std, signal_max, signal_mad, len(peaks)])
+        feature_mask.extend([True] * 4)
         features.extend([rr_range, median_rr])
+        feature_mask.extend([True, True])
     else:
-        features = [0] * 15
+        features = [np.nan] * 15
+        feature_mask = [False] * 15
         metrics = {
             'Time Domain': {'Error': 'Insufficient R-peaks detected'},
             'Frequency Domain': {'Error': 'Insufficient data'},
             'Nonlinear': {'Error': 'Insufficient data'},
-            'Signal Quality': {'R-peaks Detected': len(peaks)}
+            'Signal Quality': {'R-peaks Detected': len(peaks), 'SQI': sqi_score}
         }
-    
-    return np.array(features), metrics, filtered_ecg, peaks
+
+    return np.array(features), metrics, filtered_ecg, peaks, feature_mask
 
 # ============================================================================
 # PATIENT BASELINE COMPUTATION (with LF/HF fix)
 # ============================================================================
 
-@st.cache_data
-def compute_patient_baseline(_ecg_data, fs, baseline_minutes):
+@st.cache_data(show_spinner=False)
+def compute_patient_baseline(ecg_data, fs, baseline_minutes):
     """
     Compute patient-specific baseline from start of recording.
-    HANDLES: LF/HF zero bug by using np.nanmean/nanstd and filtering invalid values.
+    v3.0: 2-minute windows with 50% overlap, SQI filtering, stricter minimums.
+
+    The ECG array is part of the cache key on purpose: the cache is shared by every
+    visitor, so keying on (fs, minutes) alone would hand one recording's baseline to another.
     """
     baseline_seconds = baseline_minutes * 60
-    baseline_samples = min(int(baseline_seconds * fs), len(_ecg_data))
-    baseline_duration_actual = baseline_samples / fs / 60  # Actual duration in minutes
-    baseline_ecg = _ecg_data[:baseline_samples]
-    
-    # Divide into 30-second windows for robust stats
-    window_size = int(30 * fs)
-    num_windows = max(1, baseline_samples // window_size)
-    
+    baseline_samples = min(int(baseline_seconds * fs), len(ecg_data))
+    baseline_duration_actual = baseline_samples / fs / 60
+    baseline_ecg = ecg_data[:baseline_samples]
+
+    # 2-minute windows with 50% overlap for robust frequency-domain stats
+    window_size = int(120 * fs)
+    stride = window_size // 2
+    num_windows = max(1, (baseline_samples - window_size) // stride + 1)
+
     sdnn_vals, rmssd_vals, mean_rr_vals, mean_hr_vals, lfhf_vals = [], [], [], [], []
     total_peaks = 0
-    
+
     for i in range(num_windows):
-        start_idx = i * window_size
+        start_idx = i * stride
         end_idx = min(start_idx + window_size, baseline_samples)
         window_ecg_segment = baseline_ecg[start_idx:end_idx]
-        
-        if len(window_ecg_segment) < fs * 5: # Need at least 5 sec
+
+        if len(window_ecg_segment) < fs * 30:  # Need at least 30 sec
             continue
-            
-        _, metrics, _, peaks = extract_comprehensive_hrv_features(window_ecg_segment, fs)
-        
-        # Only use segments with a valid number of peaks
-        if 'Error' not in metrics.get('Time Domain', {}) and metrics['Signal Quality'].get('R-peaks Detected', 0) > MIN_SEGMENT_PEAKS / 4: # scale min peaks for 30s
+
+        _, metrics, _, peaks, _ = extract_comprehensive_hrv_features(window_ecg_segment, fs)
+
+        # Skip low-quality segments
+        seg_sqi = metrics.get('Signal Quality', {}).get('SQI', 1.0)
+        if seg_sqi < SQI_BASELINE_THRESHOLD:
+            continue
+
+        if 'Error' not in metrics.get('Time Domain', {}) and metrics['Signal Quality'].get('R-peaks Detected', 0) > MIN_SEGMENT_PEAKS / 4:
             td = metrics['Time Domain']
             sdnn_vals.append(td.get('SDNN (ms)', np.nan))
             rmssd_vals.append(td.get('RMSSD (ms)', np.nan))
             mean_rr_vals.append(td.get('Mean RR (ms)', np.nan))
             mean_hr_vals.append(td.get('Mean HR (bpm)', np.nan))
             total_peaks += metrics['Signal Quality'].get('R-peaks Detected', 0)
-            
-            # CRITICAL: Only include valid LF/HF values (not NaN)
+
             if 'Error' not in metrics.get('Frequency Domain', {}):
                 fd = metrics['Frequency Domain']
                 lfhf = fd.get('LF/HF Ratio', np.nan)
                 if not np.isnan(lfhf):
                     lfhf_vals.append(lfhf)
-    
+
     baseline_ok = (total_peaks >= MIN_BASELINE_PEAKS and len(mean_hr_vals) > 0)
-    
+
     if not baseline_ok:
         return {}, False, baseline_duration_actual, total_peaks
-    
-    # Use nanmean/nanstd to ignore NaN values
+
     baseline_metrics = {
         'SDNN': {'mean': np.nanmean(sdnn_vals), 'std': np.nanstd(sdnn_vals), 'median': np.nanmedian(sdnn_vals)},
         'RMSSD': {'mean': np.nanmean(rmssd_vals), 'std': np.nanstd(rmssd_vals), 'median': np.nanmedian(rmssd_vals)},
@@ -556,64 +935,119 @@ def derive_adaptive_thresholds(baseline_metrics, multiplier):
     return adaptive_thresholds
 
 # ============================================================================
-# ADAPTIVE HEURISTIC EVALUATION
+# SIGMOID SCORING — smooth continuous scoring replacing binary thresholds
+# ============================================================================
+
+def sigmoid_score(value, threshold, baseline_mean, baseline_std, steepness=None):
+    """
+    Smooth 0-1 score using a sigmoid centered at the threshold.
+    Steepness auto-calibrates from patient's baseline_std so the sigmoid
+    adapts to natural variability.
+    """
+    safe_std = max(baseline_std, 1e-6)
+    if steepness is None:
+        steepness = 4.0 / safe_std
+    z = steepness * (value - threshold)
+    z = np.clip(z, -500, 500)
+    return float(1.0 / (1.0 + np.exp(-z)))
+
+def sigmoid_score_reverse(value, threshold, baseline_mean, baseline_std, steepness=None):
+    """Reverse sigmoid — score increases as value drops BELOW threshold."""
+    safe_std = max(baseline_std, 1e-6)
+    if steepness is None:
+        steepness = 4.0 / safe_std
+    z = steepness * (threshold - value)
+    z = np.clip(z, -500, 500)
+    return float(1.0 / (1.0 + np.exp(-z)))
+
+def compute_hybrid_score(ai_prob, heuristic_score, alpha):
+    """
+    Adaptive hybrid scoring — adjusts AI/heuristic balance based on AI confidence.
+    When AI is confident (near 0 or 1), trust it more.
+    When uncertain (near 0.5), lean on heuristics.
+    Returns (hybrid_score, conflict_flag).
+    """
+    ai_confidence = abs(ai_prob - 0.5) * 2.0
+    effective_alpha = alpha * (0.5 + 0.5 * ai_confidence)
+    hybrid = effective_alpha * ai_prob + (1.0 - effective_alpha) * heuristic_score
+    hybrid = float(np.clip(hybrid, 0.0, 1.0))
+    agreement = 1.0 - abs(ai_prob - heuristic_score)
+    conflict_flag = agreement < 0.3
+    return hybrid, conflict_flag
+
+# ============================================================================
+# ADAPTIVE HEURISTIC EVALUATION (sigmoid-based continuous scoring)
 # ============================================================================
 
 def evaluate_with_adaptive_heuristics(hrv_metrics, adaptive_thresholds, prev_hrv_metrics):
     """
-    Evaluate segment using adaptive patient-specific thresholds.
-    Returns a heuristic score [0.0 - 1.0]
+    Evaluate segment using adaptive patient-specific thresholds with smooth
+    sigmoid scoring. Each rule produces a continuous 0-1 sub-score.
     """
     if not hrv_metrics or 'Time Domain' not in hrv_metrics or 'Error' in hrv_metrics['Time Domain']:
         return 0.0, "No data"
-    
+
     td = hrv_metrics['Time Domain']
     fd = hrv_metrics.get('Frequency Domain', {})
-    
     rules_triggered = []
     score = 0.0
-    
+
     # Rule 1: SDNN elevation (weight: 0.35)
     curr_sdnn = td.get('SDNN (ms)', 0)
     thresh_sdnn = adaptive_thresholds['SDNN']['threshold']
-    if curr_sdnn > thresh_sdnn:
-        rules_triggered.append(f"SDNN spike ({curr_sdnn:.1f} > {thresh_sdnn:.1f})")
-        score += 0.35
-    
+    sdnn_sig = sigmoid_score(curr_sdnn, thresh_sdnn,
+                             adaptive_thresholds['SDNN']['baseline_mean'],
+                             adaptive_thresholds['SDNN']['baseline_std'])
+    score += sdnn_sig * 0.35
+    if sdnn_sig > 0.05:
+        rules_triggered.append(f"SDNN: {sdnn_sig*100:.0f}% ({curr_sdnn:.1f}, thr {thresh_sdnn:.1f})")
+
     # Rule 2: RMSSD elevation (weight: 0.15)
     curr_rmssd = td.get('RMSSD (ms)', 0)
     thresh_rmssd = adaptive_thresholds['RMSSD']['threshold']
-    if curr_rmssd > thresh_rmssd:
-        rules_triggered.append(f"RMSSD spike ({curr_rmssd:.1f} > {thresh_rmssd:.1f})")
-        score += 0.15
-    
+    rmssd_sig = sigmoid_score(curr_rmssd, thresh_rmssd,
+                              adaptive_thresholds['RMSSD']['baseline_mean'],
+                              adaptive_thresholds['RMSSD']['baseline_std'])
+    score += rmssd_sig * 0.15
+    if rmssd_sig > 0.05:
+        rules_triggered.append(f"RMSSD: {rmssd_sig*100:.0f}% ({curr_rmssd:.1f}, thr {thresh_rmssd:.1f})")
+
     # Rule 3: LF/HF elevation (weight: 0.20)
     if 'Error' not in fd:
         curr_lfhf = fd.get('LF/HF Ratio', np.nan)
-        thresh_lfhf = adaptive_thresholds['LFHF']['threshold']
-        if not np.isnan(curr_lfhf) and curr_lfhf > thresh_lfhf:
-            rules_triggered.append(f"LF/HF spike ({curr_lfhf:.2f} > {thresh_lfhf:.2f})")
-            score += 0.20
-    
+        if not np.isnan(curr_lfhf) and adaptive_thresholds['LFHF'].get('valid', False):
+            thresh_lfhf = adaptive_thresholds['LFHF']['threshold']
+            lfhf_sig = sigmoid_score(curr_lfhf, thresh_lfhf,
+                                     adaptive_thresholds['LFHF'].get('baseline_mean', thresh_lfhf),
+                                     adaptive_thresholds['LFHF'].get('baseline_std', 1.0))
+            score += lfhf_sig * 0.20
+            if lfhf_sig > 0.05:
+                rules_triggered.append(f"LF/HF: {lfhf_sig*100:.0f}% ({curr_lfhf:.2f}, thr {thresh_lfhf:.2f})")
+
     # Rule 4: HR jump (weight: 0.30)
     curr_hr = td.get('Mean HR (bpm)', 0)
     thresh_jump = adaptive_thresholds['Mean_HR']['jump_threshold']
-    
+    hr_std = adaptive_thresholds['Mean_HR']['baseline_std']
+
     if prev_hrv_metrics and 'Time Domain' in prev_hrv_metrics and 'Error' not in prev_hrv_metrics['Time Domain']:
         prev_hr = prev_hrv_metrics['Time Domain'].get('Mean HR (bpm)', 0)
         hr_jump = curr_hr - prev_hr
-        if hr_jump > max(20.0, thresh_jump): # At least 20bpm jump
-            rules_triggered.append(f"HR jump (+{hr_jump:.1f} BPM)")
-            score += 0.30
-            
-    # Rule 5: Bradycardia
-    if curr_hr > 0 and (curr_hr < 45): # Hard floor
-        rules_triggered.append(f"Bradycardia ({curr_hr:.1f} BPM)")
-        score += 0.15
-    
+        hr_sig = sigmoid_score(hr_jump, thresh_jump, 0, hr_std)
+        score += hr_sig * 0.30
+        if hr_sig > 0.05:
+            rules_triggered.append(f"HR jump: {hr_sig*100:.0f}% (+{hr_jump:.1f}, thr {thresh_jump:.1f})")
+
+    # Rule 5: Bradycardia — reverse sigmoid
+    if curr_hr > 0:
+        brady_sig = sigmoid_score_reverse(curr_hr, 50.0,
+                                          adaptive_thresholds['Mean_HR']['baseline_mean'],
+                                          max(hr_std, 3.0))
+        score += brady_sig * 0.15
+        if brady_sig > 0.05:
+            rules_triggered.append(f"Brady: {brady_sig*100:.0f}% ({curr_hr:.1f} BPM)")
+
     heuristic_score = min(1.0, score)
     rules_string = ", ".join(rules_triggered) if rules_triggered else "Nominal (adaptive)"
-    
     return heuristic_score, rules_string
 
 # ============================================================================
@@ -621,48 +1055,86 @@ def evaluate_with_adaptive_heuristics(hrv_metrics, adaptive_thresholds, prev_hrv
 # ============================================================================
 
 def check_biomarker_heuristics_population(hrv_metrics, prev_hrv_metrics):
-    """FALLBACK: Original population-based heuristics when baseline unavailable."""
+    """FALLBACK: Population-based heuristics with sigmoid scoring when baseline unavailable."""
     if not hrv_metrics or 'Time Domain' not in hrv_metrics or 'Error' in hrv_metrics['Time Domain']:
         return 0.0, "No data"
     td = hrv_metrics['Time Domain']
     fd = hrv_metrics.get('Frequency Domain', {})
     rules_triggered = []
-    risk_score = 0
-    
-    if td.get('SDNN (ms)', 0) > 100 or td.get('RMSSD (ms)', 0) > 80:
-        risk_score += 1
-        rules_triggered.append(f"High Volatility [pop] (SDNN: {td.get('SDNN (ms)', 0):.0f})")
-    if 'Error' not in fd and fd.get('LF/HF Ratio', 0) > 3.5:
-        risk_score += 1
-        rules_triggered.append(f"High Stress [pop] (LF/HF: {fd.get('LF/HF Ratio', 0):.1f})")
-    if td.get('Mean HR (bpm)', 0) > 0 and td.get('Mean HR (bpm)', 100) < 45:
-        risk_score += 1
-        rules_triggered.append(f"Bradycardia [pop] ({td.get('Mean HR (bpm)', 0):.0f} BPM)")
-    
+    score = 0.0
+
+    # SDNN/RMSSD volatility (population thresholds)
+    sdnn_val = td.get('SDNN (ms)', 0)
+    rmssd_val = td.get('RMSSD (ms)', 0)
+    sdnn_sig = sigmoid_score(sdnn_val, 100.0, 50.0, 25.0)
+    rmssd_sig = sigmoid_score(rmssd_val, 80.0, 40.0, 20.0)
+    vol_score = max(sdnn_sig, rmssd_sig) * 0.35
+    score += vol_score
+    if vol_score > 0.02:
+        rules_triggered.append(f"Volatility [pop]: {max(sdnn_sig,rmssd_sig)*100:.0f}% (SDNN:{sdnn_val:.0f})")
+
+    # LF/HF stress
+    if 'Error' not in fd:
+        lfhf = fd.get('LF/HF Ratio', 0)
+        if not np.isnan(lfhf):
+            lfhf_sig = sigmoid_score(lfhf, 3.5, 1.5, 1.0)
+            score += lfhf_sig * 0.20
+            if lfhf_sig > 0.05:
+                rules_triggered.append(f"LF/HF [pop]: {lfhf_sig*100:.0f}% ({lfhf:.1f})")
+
+    # Bradycardia
+    curr_hr = td.get('Mean HR (bpm)', 0)
+    if curr_hr > 0:
+        brady_sig = sigmoid_score_reverse(curr_hr, 45.0, 70.0, 10.0)
+        score += brady_sig * 0.15
+        if brady_sig > 0.05:
+            rules_triggered.append(f"Brady [pop]: {brady_sig*100:.0f}% ({curr_hr:.0f} BPM)")
+
+    # HR jump
     if prev_hrv_metrics and 'Time Domain' in prev_hrv_metrics and 'Error' not in prev_hrv_metrics['Time Domain']:
         prev_hr = prev_hrv_metrics['Time Domain'].get('Mean HR (bpm)', 0)
-        curr_hr = td.get('Mean HR (bpm)', 0)
-        if curr_hr > 0 and prev_hr > 0 and (curr_hr - prev_hr) > 25:
-             risk_score += 2
-             rules_triggered.append(f"HR Jump [pop] (+{int(curr_hr - prev_hr)} BPM)")
+        if curr_hr > 0 and prev_hr > 0:
+            hr_jump = curr_hr - prev_hr
+            jump_sig = sigmoid_score(hr_jump, 25.0, 0, 8.0)
+            score += jump_sig * 0.30
+            if jump_sig > 0.05:
+                rules_triggered.append(f"HR Jump [pop]: {jump_sig*100:.0f}% (+{hr_jump:.0f})")
 
-    if risk_score >= 3:
-        return 1.0, ", ".join(rules_triggered)
-    elif risk_score >= 1:
-        return 0.75, ", ".join(rules_triggered)
-    else:
-        return 0.0, "Nominal (population)"
+    heuristic_score = min(1.0, score)
+    return heuristic_score, ", ".join(rules_triggered) if rules_triggered else "Nominal (population)"
 
 # ============================================================================
 # VISUALIZATION FUNCTIONS
 # ============================================================================
 
+def minmax_downsample(signal_data, fs, max_points=1500, time_scale=1.0):
+    """
+    Shrink a long trace for display while keeping its peaks: the signal is cut into
+    buckets and each bucket keeps its lowest and highest sample, so R-peaks survive.
+    Returns (time, values); time is in seconds multiplied by `time_scale`.
+    """
+    y = np.asarray(signal_data, dtype=np.float64)
+    n = len(y)
+    t = np.arange(n) / fs * time_scale
+    if n <= max_points:
+        return t, y
+    size = int(np.ceil(n / (max_points // 2)))
+    usable = (n // size) * size
+    blocks = y[:usable].reshape(-1, size)
+    offsets = np.arange(blocks.shape[0]) * size
+    idx = np.sort(np.concatenate([blocks.argmin(axis=1) + offsets, blocks.argmax(axis=1) + offsets]))
+    return t[idx], y[idx]
+
+
+# The small charts use SVG traces (go.Scatter). Browsers allow only ~16 WebGL contexts
+# per page, and after an analysis the page holds a dozen charts: with WebGL everywhere
+# the browser silently dropped the oldest one, which was the main ECG chart.
 def create_mini_segment_plot(segment_ecg, fs):
     """Create small ECG plot for segment card (120px height)."""
-    t = np.arange(len(segment_ecg)) / fs
+    t, y = minmax_downsample(np.asarray(segment_ecg) * V_TO_MV, fs, max_points=1200)
     fig = go.Figure()
-    fig.add_trace(go.Scattergl(
-        x=t, y=segment_ecg,
+    fig.add_trace(go.Scatter(
+        x=t, y=y,
         mode='lines',
         line=dict(width=1.5, color=PRIMARY_COLOR),
         hovertemplate='Time: %{x:.2f}s<br>Amplitude: %{y:.3f} mV<extra></extra>'
@@ -691,12 +1163,14 @@ def create_dual_panel_ecg(full_ecg, fs, window_start_min, window_end_min, total_
         subplot_titles=("Full Recording Overview", "10-Minute Analysis Window (Zoomed)")
     )
     
+    full_ecg = np.asarray(full_ecg) * V_TO_MV  # display in millivolts
+
     # TOP PANEL: Overview (downsampled for performance)
     display_fs = 10  # 10 Hz display
     step = max(1, int(fs / display_fs))
     display_signal = full_ecg[::step]
     time_display = np.arange(len(display_signal)) * step / fs / 60
-    
+
     fig.add_trace(go.Scattergl(
         x=time_display, y=display_signal,
         mode='lines',
@@ -803,13 +1277,10 @@ def create_dual_panel_ecg(full_ecg, fs, window_start_min, window_end_min, total_
 
 def create_mini_navigator(full_ecg, fs, window_start_min, window_end_min, total_duration_min):
     """Create mini signal navigator strip (80px height)."""
-    display_fs = 5
-    step = max(1, int(fs / display_fs))
-    display_signal = full_ecg[::step]
-    time_display = np.arange(len(display_signal)) * step / fs / 60
-    
+    time_display, display_signal = minmax_downsample(np.asarray(full_ecg) * V_TO_MV, fs, max_points=3000, time_scale=1 / 60)
+
     fig = go.Figure()
-    fig.add_trace(go.Scattergl(
+    fig.add_trace(go.Scatter(
         x=time_display, y=display_signal,
         mode='lines',
         line=dict(color='rgba(224, 109, 145, 0.5)', width=0.5),
@@ -1039,22 +1510,21 @@ def generate_pdf_report(segment_results, baseline_metrics, window_start, window_
 # FILE I/O
 # ============================================================================
 
-@st.cache_data
-def read_edf_file(uploaded_file):
-    """Read EDF file and extract ECG channel."""
+@st.cache_data(show_spinner=False)
+def read_edf_file(file_bytes, filename):
+    """Read an EDF file (raw bytes) and extract its ECG channel."""
     if not EDF_SUPPORT:
         st.error("⚠️ MNE library not installed")
         return None, None, None, None
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix='.edf') as tmp:
-            tmp.write(uploaded_file.getbuffer())
+            tmp.write(file_bytes)
             tmp_path = tmp.name
         raw = mne.io.read_raw_edf(tmp_path, preload=True, verbose=False)
         fs = raw.info['sfreq']
         channels = raw.ch_names
-        filename = uploaded_file.name
-        
+
         # Find ECG channel
         ecg_channel = None
         ecg_keywords = ['ECG', 'EKG', 'CARDIO', 'HEART']
@@ -1091,16 +1561,15 @@ def load_model_and_scaler():
     scaler = None
     model_error = None
     
+    model_path = os.path.join(APP_DIR, 'neuroalert_hybrid_ecg_only.pkl')
+    scaler_path = os.path.join(APP_DIR, 'scaler.pkl')
+
     # Try to load model
     try:
-        with open('neuroalert_hybrid_ecg_only.pkl', 'rb') as f:
+        with open(model_path, 'rb') as f:
             model = pickle.load(f)
     except FileNotFoundError:
-        try:
-            with open('nueroalert_hybrid_ecg_only.pkl', 'rb') as f:
-                model = pickle.load(f)
-        except FileNotFoundError:
-            model_error = "Model file not found. Running in Heuristic-Only Mode."
+        model_error = "Model file not found. Running in Heuristic-Only Mode."
     except ImportError as e:
         if 'xgboost' in str(e).lower() or 'xgb' in str(e).lower():
             model_error = "XGBoost library missing. Running in Heuristic-Only Mode."
@@ -1111,12 +1580,12 @@ def load_model_and_scaler():
     
     # Try to load scaler
     try:
-        with open('scaler.pkl', 'rb') as f:
+        with open(scaler_path, 'rb') as f:
             scaler = pickle.load(f)
-    except:
+    except Exception:
         try:
-            scaler = joblib.load('scaler.pkl')
-        except:
+            scaler = joblib.load(scaler_path)
+        except Exception:
             if not model_error:
                 st.sidebar.warning("⚠️ Scaler 'scaler.pkl' not found. AI predictions may be inaccurate.")
     
@@ -1173,8 +1642,12 @@ with st.sidebar:
     st.markdown("### 🧬 Adaptive Thresholds")
     use_adaptive = st.checkbox("Use Adaptive Thresholds", value=True, help="Patient-specific baselines (recommended)")
     if use_adaptive:
-        baseline_duration = st.slider("Baseline Duration (min)", min_value=1.0, max_value=10.0, value=BASELINE_DURATION_MIN_DEFAULT, step=0.5)
+        baseline_duration = st.slider("Baseline Duration (min)", min_value=5.0, max_value=30.0, value=BASELINE_DURATION_MIN_DEFAULT, step=0.5)
         threshold_multiplier = st.slider("Threshold Multiplier (k-value)", min_value=1.0, max_value=3.0, value=ADAPTIVE_THRESHOLD_MULTIPLIER_DEFAULT, step=0.1)
+
+    st.markdown("### 📐 Segment Settings")
+    segment_duration_setting = st.slider("Segment Duration (sec)", min_value=60, max_value=300, value=ANALYSIS_SEGMENT_DURATION_SEC, step=10)
+    segment_overlap_setting = st.slider("Segment Overlap (sec)", min_value=0, max_value=120, value=ANALYSIS_SEGMENT_OVERLAP_SEC, step=10)
     
     st.markdown("### 🎨 Display Mode")
     display_mode = st.radio("Mode", ["Research", "Clinical"], help="Research: Full details | Clinical: Summary only", horizontal=True)
@@ -1184,6 +1657,118 @@ with st.sidebar:
     
     st.markdown("---")
     st.warning("⚠️ **Medical Disclaimer:** For research/educational use only")
+
+# ============================================================================
+# WINDOW ANALYSIS (UI-independent, also used by evaluate_recording.py)
+# ============================================================================
+def analyze_window(window_ecg, fs, window_start_minutes, *, model=None, scaler=None,
+                   adaptive_thresholds=None, baseline_metrics=None,
+                   alpha=ALPHA_AI_WEIGHT_DEFAULT, confidence_threshold=CONFIDENCE_THRESHOLD_DEFAULT,
+                   seg_dur=ANALYSIS_SEGMENT_DURATION_SEC, seg_overlap=ANALYSIS_SEGMENT_OVERLAP_SEC,
+                   window_len_sec=600, on_progress=None):
+    """
+    Score one analysis window segment by segment.
+
+    Each segment is filtered, R-peaks are detected, low-quality segments are skipped,
+    then the AI probability and the heuristic score are fused into one risk score.
+    Patient-adaptive rules are used when `adaptive_thresholds` is given, population
+    rules otherwise. Returns (segment_results, skipped_messages); skipped segments
+    appear as None in segment_results.
+    """
+    seg_stride = max(10, seg_dur - seg_overlap)
+    num_segments = max(1, int((window_len_sec - seg_dur) / seg_stride) + 1)
+    current_alpha = alpha if model is not None else 0.0  # heuristic-only mode without a model
+
+    segment_results, skipped_messages = [], []
+    prev_metrics = None
+
+    for seg_idx in range(num_segments):
+        seg_start_sec = seg_idx * seg_stride
+        seg_end_sec = seg_start_sec + seg_dur
+        seg_start_sample = int(seg_start_sec * fs)
+        seg_end_sample = min(int(seg_end_sec * fs), len(window_ecg))
+        if seg_start_sample >= len(window_ecg):
+            break
+
+        if on_progress is not None:
+            on_progress(seg_idx, num_segments)
+
+        segment_ecg = window_ecg[seg_start_sample:seg_end_sample]
+        features, hrv_metrics, filtered_seg_ecg, peaks, feature_mask = extract_comprehensive_hrv_features(segment_ecg, fs)
+
+        # SQI gating: reject low-quality segments instead of guessing
+        seg_sqi = hrv_metrics.get('Signal Quality', {}).get('SQI', 1.0)
+        if seg_sqi < SQI_REJECT_THRESHOLD:
+            skipped_messages.append(f"Segment {seg_idx + 1}: Poor signal quality (SQI={seg_sqi:.2f}). Skipping.")
+            segment_results.append(None)
+            continue
+        if hrv_metrics['Signal Quality'].get('R-peaks Detected', 0) < MIN_SEGMENT_PEAKS:
+            skipped_messages.append(f"Segment {seg_idx + 1}: Too few R-peaks ({len(peaks)}). Skipping.")
+            segment_results.append(None)
+            continue
+
+        # Feature imputation before model prediction
+        imputed_features, confidence_modifier = impute_missing_features(features, feature_mask, baseline_metrics)
+
+        # AI model probability
+        ai_prob = 0.0
+        if model is not None and scaler is not None:
+            try:
+                features_scaled = scaler.transform(imputed_features.reshape(1, -1))
+                ai_prob = model.predict_proba(features_scaled)[0][1] * confidence_modifier
+            except Exception:
+                ai_prob = 0.0
+
+        # Heuristic score
+        if adaptive_thresholds is not None:
+            heuristic_score, rules_triggered = evaluate_with_adaptive_heuristics(hrv_metrics, adaptive_thresholds, prev_metrics)
+        else:
+            heuristic_score, rules_triggered = check_biomarker_heuristics_population(hrv_metrics, prev_metrics)
+
+        # Confidence-weighted fusion
+        final_score, conflict_flag = compute_hybrid_score(ai_prob, heuristic_score, current_alpha)
+        final_risk = 1 if final_score >= confidence_threshold else 0
+
+        extra_flags = []
+        if seg_sqi < SQI_LOW_CONFIDENCE_THRESHOLD:
+            extra_flags.append(f"Low SQI ({seg_sqi:.2f})")
+        if conflict_flag:
+            extra_flags.append("CONFLICTING SIGNALS")
+        if confidence_modifier < 1.0:
+            extra_flags.append(f"Imputed ({confidence_modifier:.0%} conf)")
+        if extra_flags:
+            if rules_triggered in ("Nominal (adaptive)", "Nominal (population)"):
+                rules_triggered = ", ".join(extra_flags)
+            else:
+                rules_triggered = rules_triggered + " | " + ", ".join(extra_flags)
+
+        segment_results.append({
+            'segment_idx': seg_idx + 1,
+            'start_min': window_start_minutes + seg_start_sec / 60,
+            'end_min': window_start_minutes + seg_end_sec / 60,
+            'ai_prob': ai_prob,
+            'heuristic_score': heuristic_score,
+            'final_score': final_score,
+            'rules_triggered': rules_triggered,
+            'final_risk': final_risk,
+            'hrv_metrics': hrv_metrics,
+            'filtered_ecg': filtered_seg_ecg,
+            'fs': fs,
+            'sqi': seg_sqi,
+            'feature_completeness': sum(feature_mask) / len(feature_mask) * 100 if feature_mask else 0
+        })
+        prev_metrics = hrv_metrics
+
+    return segment_results, skipped_messages
+
+
+def window_verdict(valid_segments, enable_smoothing=True, required_positive=2):
+    """Temporal smoothing: a window is high risk only if enough segments are flagged."""
+    positive_segments = sum(1 for s in valid_segments if s['final_risk'] > 0)
+    if enable_smoothing:
+        return (1 if positive_segments >= required_positive else 0), positive_segments
+    return (1 if positive_segments > 0 else 0), positive_segments
+
 
 # ============================================================================
 # MAIN APPLICATION LOGIC
@@ -1199,24 +1784,53 @@ def main():
     """, unsafe_allow_html=True)
     
     uploaded_file = st.file_uploader("Choose EDF file", type=['edf'], label_visibility="collapsed")
-    
+
+    # Keys that survive switching to a new recording
+    persistent_keys = ['window_start_minutes', 'demo_mode_active', 'analyzed_windows', 'use_sample', 'autoload']
+
+    sample_available = os.path.exists(SAMPLE_EDF_PATH)
     if uploaded_file is not None:
-        if 'file_name' not in st.session_state or st.session_state.file_name != uploaded_file.name:
-            # New file uploaded, clear old state
+        st.session_state.use_sample = False
+    elif sample_available and not st.session_state.get('use_sample'):
+        col_s1, col_s2, col_s3 = st.columns([1, 2, 1])
+        with col_s2:
+            if st.button("🧪 No EDF file? Try a sample recording", use_container_width=True):
+                st.session_state.use_sample = True
+                st.session_state.autoload = True
+                st.session_state.window_start_minutes = SAMPLE_DEFAULT_WINDOW_START_MIN
+                st.session_state.analyzed_windows = []
+                st.rerun()
+            st.caption("Real hospital ECG: patient PN00, Siena Scalp EEG Database (PhysioNet, CC BY 4.0). One recorded seizure at ~16.8 min.")
+
+    # Resolve the active recording: an uploaded file, or the bundled sample
+    source_name, source_bytes = None, None
+    if uploaded_file is not None:
+        source_name, source_bytes = uploaded_file.name, uploaded_file.getvalue()
+    elif st.session_state.get('use_sample') and sample_available:
+        source_name = os.path.basename(SAMPLE_EDF_PATH)
+        with open(SAMPLE_EDF_PATH, 'rb') as f:
+            source_bytes = f.read()
+
+    if source_name is not None:
+        if 'file_name' not in st.session_state or st.session_state.file_name != source_name:
+            # New recording, clear old state
             for key in list(st.session_state.keys()):
-                if key not in ['window_start_minutes', 'demo_mode_active', 'analyzed_windows']: # Reverted
+                if key not in persistent_keys:
                     del st.session_state[key]
-            st.session_state.file_name = uploaded_file.name
-        
-        st.success(f"✅ **File uploaded!** - {uploaded_file.name}")
-    
+            st.session_state.file_name = source_name
+
+        if uploaded_file is not None:
+            st.success(f"✅ **File uploaded!** - {source_name}")
+        else:
+            st.success(f"✅ **Sample recording selected** - {source_name}")
+
     st.markdown("<br>", unsafe_allow_html=True)
-    
-    if uploaded_file is None:
+
+    if source_name is None:
         st.markdown("""
         <div class='glow-card'>
             <h2 style='text-align: center; margin-top: 0;'>👋 Welcome to NeuroAlert</h2>
-            <p style='text-align: center; font-size: 1.2rem;'>Upload your ECG EDF file to begin adaptive analysis</p>
+            <p style='text-align: center; font-size: 1.2rem;'>Upload an EDF recording with an ECG channel, or try the sample recording above</p>
             <br>
             <h3>✨ Features:</h3>
             <ul style='font-size: 1.1rem; line-height: 2;'>
@@ -1229,6 +1843,26 @@ def main():
             </ul>
         </div>
         """, unsafe_allow_html=True)
+
+        with st.expander("🔬 How it works, and what is (and isn't) validated"):
+            st.markdown(f"""
+**Pipeline, per 10-minute window**
+1. Read the ECG channel from the EDF file (resampled to 256 Hz).
+2. Remove 50/60 Hz powerline noise and band-pass filter (0.5–40 Hz).
+3. Detect heartbeats (R-peaks) with the **Pan–Tompkins** algorithm.
+4. Score each 2-minute segment with a **signal-quality index**; noisy segments are skipped instead of guessed.
+5. Compute **15 heart-rate-variability features** (SDNN, RMSSD, pNN50, LF/HF power, …).
+6. Combine an **XGBoost probability** with **patient-specific rules** learned from the first 10 minutes of the recording. The rules carry more weight whenever the model is unsure.
+7. Require several flagged segments in a row before raising an alert (temporal smoothing).
+
+**Status, honestly**
+- The signal processing and patient-baseline rules run on real ECG. On the sample recording, the rule score stays near 0 for the calm first 16 minutes and rises to about 0.36 during and after the seizure.
+- The bundled XGBoost model is trained on **synthetic** HRV features, so it shows the training and serving pipeline. On the sample recording it scores 0.93–0.96 in every window, so it does not yet tell seizure from calm. Training it on real, patient-split ECG is the next step.
+- On the sample recording the app flags the seizure but gives no early warning. One recording is a walkthrough, not an accuracy estimate.
+- This is not a medical device and has not been clinically validated.
+
+Code, training scripts and roadmap: [GitHub]({GITHUB_URL})
+""")
     else:
         if 'full_ecg_data' not in st.session_state:
             st.markdown("""
@@ -1241,12 +1875,13 @@ def main():
             col1, col2, col3 = st.columns([1, 2, 1])
             with col2:
                 load_recording = st.button("🚀 LOAD FULL ECG RECORDING", use_container_width=True, type="primary")
-            
+            load_recording = load_recording or st.session_state.pop('autoload', False)
+
             if load_recording:
                 progress_bar = st.progress(0, text="Loading recording...")
                 try:
                     with st.spinner("📂 Reading EDF file..."):
-                        ecg_data, fs, channels, filename = read_edf_file(uploaded_file)
+                        ecg_data, fs, channels, filename = read_edf_file(source_bytes, source_name)
                     
                     if ecg_data is not None:
                         seizure_intervals = get_seizure_intervals_for_file(filename)
@@ -1285,9 +1920,10 @@ def main():
                         st.success(f"✅ **Loaded!** Duration: {st.session_state['recording_duration_minutes']:.1f} min")
                         st.rerun()
                 except Exception as e:
-                    st.error(f"⚠️ Error: {str(e)}")
+                    st.error(f"⚠️ Could not load this recording: {str(e)}")
                     import traceback
-                    st.error(traceback.format_exc())
+                    with st.expander("Technical details"):
+                        st.code(traceback.format_exc())
                     progress_bar.empty()
         
         if 'full_ecg_data' in st.session_state:
@@ -1327,7 +1963,15 @@ def main():
                 """, unsafe_allow_html=True)
             
             st.markdown("## 🎚️ 2. Select 10-Minute Analysis Window")
-            
+
+            if st.session_state.get('use_sample'):
+                st.info(
+                    f"🧪 **Sample recording.** The window is preset to {SAMPLE_DEFAULT_WINDOW_START_MIN:.0f}–"
+                    f"{SAMPLE_DEFAULT_WINDOW_START_MIN + 10:.0f} min, which contains the recorded seizure (16.8–18.0 min, "
+                    "marked in red). Click **Analyze**, then move the slider to 0 to compare with the calm stretch "
+                    "this patient's baseline was learned from."
+                )
+
             full_ecg = st.session_state['full_ecg_data']
             filtered_ecg = st.session_state['filtered_ecg_data']
             fs = st.session_state['ecg_fs']
@@ -1385,80 +2029,33 @@ def main():
 
             if analyze_button or (demo_mode and st.session_state.get('demo_mode_active', False)):
                 progress_bar = st.progress(0, text="Initializing analysis...")
-                
+
                 try:
                     # Extract 10-min window from *raw* data
                     window_start_sample = int(window_start_minutes * 60 * fs)
                     window_end_sample = int(window_end_minutes * 60 * fs)
                     window_ecg = full_ecg[window_start_sample:window_end_sample]
 
-                    segment_duration_sec = 120  # 2 minutes
-                    num_segments = 5
-                    
-                    segment_results = []
-                    prev_metrics = None
-                    
-                    # Set alpha for heuristic-only mode
-                    current_alpha = alpha_ai_weight
-                    if model is None:
-                        current_alpha = 0.0
-                    
-                    for seg_idx in range(num_segments):
-                        seg_start_sample = int(seg_idx * segment_duration_sec * fs)
-                        seg_end_sample = min(int((seg_idx + 1) * segment_duration_sec * fs), len(window_ecg))
-                        
-                        if seg_start_sample >= len(window_ecg):
-                            break
-                        
-                        segment_ecg = window_ecg[seg_start_sample:seg_end_sample]
-                        
-                        progress = 10 + int((seg_idx / num_segments) * 60)
-                        progress_bar.progress(progress, text=f"Analyzing segment {seg_idx + 1}/5...")
-                        
-                        features, hrv_metrics, filtered_seg_ecg, peaks = extract_comprehensive_hrv_features(segment_ecg, fs)
-                        
-                        if hrv_metrics['Signal Quality'].get('R-peaks Detected', 0) < MIN_SEGMENT_PEAKS:
-                            st.warning(f"⚠️ Segment {seg_idx + 1}: Poor signal quality ({len(peaks)} R-peaks). Skipping.")
-                            segment_results.append(None)
-                            continue
-                        
-                        # Get AI Model Prediction
-                        ai_prob = 0.0
-                        if model is not None and scaler is not None:
-                            features_reshaped = features.reshape(1, -1)
-                            features_scaled = scaler.transform(features_reshaped)
-                            ai_prob = model.predict_proba(features_scaled)[0][1]
-                        
-                        # Get Heuristic Veto System Prediction
-                        if use_adaptive and st.session_state.get('baseline_ok', False):
-                            heuristic_score, rules_triggered = evaluate_with_adaptive_heuristics(hrv_metrics, st.session_state['adaptive_thresholds'], prev_metrics)
-                        else:
-                            heuristic_score, rules_triggered = check_biomarker_heuristics_population(hrv_metrics, prev_metrics)
-                        
-                        # Combine results using Weighted Average
-                        final_score = (current_alpha * ai_prob) + ((1 - current_alpha) * heuristic_score)
-                        final_risk = 1 if final_score >= confidence_threshold else 0
-                        
-                        segment_results.append({
-                            'segment_idx': seg_idx + 1,
-                            'start_min': window_start_minutes + (seg_idx * 2),
-                            'end_min': window_start_minutes + ((seg_idx + 1) * 2),
-                            'ai_prob': ai_prob,
-                            'heuristic_score': heuristic_score,
-                            'final_score': final_score,
-                            'rules_triggered': rules_triggered,
-                            'final_risk': final_risk,
-                            'hrv_metrics': hrv_metrics,
-                            'filtered_ecg': filtered_seg_ecg, # For mini-plot
-                            'fs': fs
-                        })
-                        
-                        prev_metrics = hrv_metrics
-                    
+                    use_patient_rules = use_adaptive and st.session_state.get('baseline_ok', False)
+                    segment_results, skipped_messages = analyze_window(
+                        window_ecg, fs, window_start_minutes,
+                        model=model, scaler=scaler,
+                        adaptive_thresholds=st.session_state['adaptive_thresholds'] if use_patient_rules else None,
+                        baseline_metrics=st.session_state.get('baseline_metrics', None),
+                        alpha=alpha_ai_weight,
+                        confidence_threshold=confidence_threshold,
+                        seg_dur=segment_duration_setting,
+                        seg_overlap=segment_overlap_setting,
+                        on_progress=lambda i, n: progress_bar.progress(
+                            10 + int(i / n * 60), text=f"Analyzing segment {i + 1}/{n}..."),
+                    )
+                    for message in skipped_messages:
+                        st.warning(message)
+
                     valid_segments = [s for s in segment_results if s is not None]
-                    
+
                     if len(valid_segments) == 0:
-                        st.error("❌ No valid segments found. Please try a different window position.")
+                        st.error("No valid segments found. Please try a different window position.")
                         progress_bar.empty()
                     else:
                         progress_bar.progress(80, text="Aggregating results...")
@@ -1467,12 +2064,8 @@ def main():
                         avg_final_score = np.mean(final_scores)
                         max_final_score = np.max(final_scores)
                         
-                        positive_segments = sum([1 for s in valid_segments if s['final_risk'] > 0])
-                        
-                        if enable_smoothing:
-                            final_verdict = 1 if positive_segments >= required_positive else 0
-                        else:
-                            final_verdict = 1 if positive_segments > 0 else 0
+                        final_verdict, positive_segments = window_verdict(
+                            valid_segments, enable_smoothing, required_positive if enable_smoothing else 1)
                         
                         # Store for session summary
                         st.session_state.analyzed_windows.append({
@@ -1531,7 +2124,8 @@ def main():
                             if final_verdict == 1:
                                 st.markdown("""
                                 <div class='glow-card'>
-                                    <h2 style='color: var(--risk-high-color); margin-top: 0;'>🏥 IMMEDIATE SAFETY ACTIONS</h2>
+                                    <h2 style='color: var(--risk-high-color); margin-top: 0;'>🏥 What a patient-facing alert would suggest</h2>
+                                    <p style='font-size: 0.95rem; opacity: 0.8;'>Illustrative only: this prototype is not clinically validated.</p>
                                     <ul style='font-size: 1.1rem; line-height: 2;'>
                                         <li><strong>🚫 Stop dangerous activities immediately</strong> (driving, swimming, heights)</li>
                                         <li><strong>🛡️ Move to safe location</strong> (sit or lie down away from hazards)</li>
@@ -1543,10 +2137,11 @@ def main():
                             else:
                                 st.markdown("""
                                 <div class='glow-card'>
-                                    <h2 style='color: var(--risk-low-color); margin-top: 0;'>✅ SAFE TO CONTINUE ACTIVITIES</h2>
+                                    <h2 style='color: var(--risk-low-color); margin-top: 0;'>✅ No risk pattern found in this window</h2>
+                                    <p style='font-size: 0.95rem; opacity: 0.8;'>Illustrative only: this prototype is not clinically validated, so a low score is not an all-clear.</p>
                                     <ul style='font-size: 1.1rem; line-height: 2;'>
-                                        <li><strong>💊 Maintain medication schedule</strong></li>
-                                        <li><strong>👁️ Stay vigilant</strong> and monitor as recommended</li>
+                                        <li><strong>💊 Keep to the usual medication schedule</strong></li>
+                                        <li><strong>👁️ Keep monitoring</strong> as the care team advises</li>
                                     </ul>
                                 </div>
                                 """, unsafe_allow_html=True)
@@ -1560,7 +2155,11 @@ def main():
                             st.markdown("### 🔬 Segment-by-Segment Results (with mini-ECG)")
                             num_cols = len(valid_segments)
                             if num_cols > 0:
-                                cols = st.columns(num_cols)
+                                # Three cards per row: nine side by side are too narrow to read
+                                cards_per_row = 3
+                                cols = []
+                                for _ in range(0, num_cols, cards_per_row):
+                                    cols.extend(st.columns(cards_per_row))
                                 for i, seg in enumerate(valid_segments):
                                     with cols[i]:
                                         seg_idx = seg['segment_idx']
@@ -1691,7 +2290,7 @@ def main():
                                 st.download_button(
                                     label="Download Segment Report (CSV)",
                                     data=csv,
-                                    file_name=f"NeuroAlert_Report_{uploaded_file.name.split('.')[0]}_{window_start_minutes:.0f}min.csv",
+                                    file_name=f"NeuroAlert_Report_{os.path.splitext(source_name)[0]}_{window_start_minutes:.0f}min.csv",
                                     mime='text/csv',
                                 )
                                 
@@ -1702,22 +2301,23 @@ def main():
                                         st.session_state.get('baseline_metrics', {}),
                                         window_start_minutes,
                                         window_end_minutes,
-                                        uploaded_file.name,
+                                        source_name,
                                         st.session_state.get('baseline_duration', 0)
                                     )
                                     st.download_button(
                                         label="Download Full Report (PDF)",
                                         data=pdf_buffer,
-                                        file_name=f"NeuroAlert_Report_{uploaded_file.name.split('.')[0]}_{window_start_minutes:.0f}min.pdf",
+                                        file_name=f"NeuroAlert_Report_{os.path.splitext(source_name)[0]}_{window_start_minutes:.0f}min.pdf",
                                         mime='application/pdf',
                                     )
                                 else:
                                     st.info("Install 'reportlab' (`pip install reportlab`) to enable PDF exports.")
                         
                 except Exception as e:
-                    st.error(f"⚠️ Analysis Error: {str(e)}")
+                    st.error(f"⚠️ Analysis error: {str(e)}")
                     import traceback
-                    st.error(traceback.format_exc())
+                    with st.expander("Technical details"):
+                        st.code(traceback.format_exc())
                     progress_bar.empty()
         
         # Auto-advance logic
@@ -1740,6 +2340,7 @@ def main():
     <div class='glow-card' style='text-align: center;'>
         <h3 style='margin: 0 0 15px 0;'>🧠 NeuroAlert</h3>
         <p style='margin: 5px 0;'><strong>AI + Adaptive Heuristic Seizure Prediction</strong></p>
+        <p style='margin: 5px 0;'>Built by Parth Kapoor · <a href='{GITHUB_URL}' target='_blank' style='color: var(--primary-color);'>Source code on GitHub</a></p>
         <p style='font-size: 0.9rem; opacity: 0.8;'>Research/educational use only. Not for clinical diagnosis.</p>
     </div>
     """, unsafe_allow_html=True)

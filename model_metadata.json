@@ -1,0 +1,37 @@
+{
+  "version": "3.0",
+  "n_features": 15,
+  "feature_names": [
+    "mean_rr",
+    "sdnn",
+    "rmssd",
+    "sdsd",
+    "pnn50",
+    "mean_hr",
+    "lf_power",
+    "hf_power",
+    "lf_hf_ratio",
+    "signal_std",
+    "signal_max",
+    "signal_mad",
+    "n_peaks",
+    "rr_range",
+    "median_rr"
+  ],
+  "metrics": {
+    "auc_roc": 0.9995374970022954,
+    "precision": 0.9801980198019802,
+    "recall": 0.9801980198019802,
+    "f1": 0.9801980198019802,
+    "specificity": 0.9930795847750865,
+    "tp": 99,
+    "fp": 2,
+    "fn": 2,
+    "tn": 287
+  },
+  "training_config": {
+    "optimizer": "RandomizedSearchCV",
+    "scoring": "recall",
+    "calibration": "isotonic"
+  }
+}
