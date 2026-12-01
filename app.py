@@ -249,7 +249,7 @@ h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing:
 /* Hero: the ECG paper strip is the page's one decorative element */
 .na-top {{ display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.8rem; }}
 .na-brand {{ font-weight: 700; font-size: 1.1rem; color: var(--ink); display: inline-flex; align-items: center; gap: 0.45rem; }}
-.na-brand svg {{ width: 1.7rem; height: 1.1rem; }}
+.na-brand svg {{ width: 3.1rem; height: 1.36rem; }}
 .na-top a {{ color: var(--clear); text-decoration: none; }}
 .na-top a:hover {{ text-decoration: underline; }}
 .na-hero h1 {{ font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.08; font-weight: 700; margin: 0 0 0.9rem 0; padding: 0; max-width: 17ch; }}
@@ -1916,13 +1916,31 @@ HOW_IT_WORKS = """
 """
 
 
+def logo_svg(color=CLEAR):
+    """
+    The NeuroAlert mark: one ECG trace whose spikes spell N and A. Baseline and a small
+    P-wave, then up-diagonal-up for the N, a sharp peak for the A (its crossbar is the
+    baseline running through it), then a T-wave and back to baseline.
+    """
+    # The baseline meets each letter halfway up a leg (y = 16) and the stroke runs down and
+    # back along that leg, so the letters keep clean outlines without extra "feet".
+    trace = ("M1 16 L9 16 L11 13.5 L13 16 L16.49 16 "    # baseline and P-wave
+             "L16 25 L17.2 3 L25.8 25 L27 3 L26.29 16 "  # N
+             "L35.45 16 L33 25 L39 3 L45 25 L42.55 16 "  # A
+             "L51 16 L54 13 L57 16 L63 16")              # T-wave and baseline
+    crossbar = "M35.45 16 L42.55 16"                     # A's crossbar, on the baseline
+    return (f"<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
+            f"<path d='{trace} {crossbar}' fill='none' stroke='{color}' stroke-width='2.3' "
+            f"stroke-linejoin='round' stroke-linecap='round'/></svg>")
+
+
 def render_hero():
     svg = hero_strip_svg()
     strip = (f"<figure class='na-strip'><div class='na-paper'>{svg}</div><figcaption>Real ECG from the sample "
              f"recording, drawn on standard ECG paper at 25 mm/s and 10 mm/mV.</figcaption></figure>") if svg else ""
     st.markdown(f"""
 <div class='na-hero'>
-  <div class='na-top'><span class='na-brand'><svg viewBox='0 0 34 22' aria-hidden='true'><polyline points='1,13 9,13 12,8 15,13 18,13 21,2 24,20 27,13 33,13' fill='none' stroke='{CLEAR}' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'/></svg>NeuroAlert</span><a href='{GITHUB_URL}' target='_blank' rel='noopener'>Source code on GitHub</a></div>
+  <div class='na-top'><span class='na-brand'>{logo_svg()}NeuroAlert</span><a href='{GITHUB_URL}' target='_blank' rel='noopener'>Source code on GitHub</a></div>
   <h1>Seizure-risk screening from a single ECG lead</h1>
   <p class='na-lede'>A research prototype. It follows heart-rate variability against the patient's own baseline,
   combines patient-specific rules with a machine-learning model, and explains every flag it raises.</p>
