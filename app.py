@@ -1933,15 +1933,18 @@ def logo_svg():
     and the baseline after it are in the site's coral flag colour ("Alert"); the shared
     stroke runs as a gradient from teal through soft slate-blue to coral.
     """
+    # Letters are about 0.6 of their first width (normal letter proportions), centred, with
+    # the baseline running in and out on either side. Crossbar starts where y = 15 meets the
+    # shared stroke: 29.66 + 6.54 * 10/22 = 32.63.
     common = "fill='none' stroke-width='2.3' stroke-linejoin='round' stroke-linecap='round'"
     return (
         "<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
-        "<defs><linearGradient id='na-n-to-a' gradientUnits='userSpaceOnUse' x1='26.4' y1='25' x2='37.3' y2='3'>"
+        "<defs><linearGradient id='na-n-to-a' gradientUnits='userSpaceOnUse' x1='29.66' y1='25' x2='36.2' y2='3'>"
         f"<stop offset='0' stop-color='{CLEAR}'/><stop offset='0.5' stop-color='{LOGO_BLEND}'/>"
         f"<stop offset='1' stop-color='{FLAGGED}'/></linearGradient></defs>"
-        f"<path d='M1 15 L10.3 15 L18.2 3 L26.4 25' stroke='{CLEAR}' {common}/>"            # baseline in, then the N
-        f"<path d='M26.4 25 L37.3 3' stroke='url(#na-n-to-a)' {common}/>"                   # shared stroke, N into A
-        f"<path d='M37.3 3 L49.8 25 M31.35 15 L63 15' stroke='{FLAGGED}' {common}/>"        # A, crossbar, baseline out
+        f"<path d='M1 15 L20 15 L24.74 3 L29.66 25' stroke='{CLEAR}' {common}/>"            # baseline in, then the N
+        f"<path d='M29.66 25 L36.2 3' stroke='url(#na-n-to-a)' {common}/>"                  # shared stroke, N into A
+        f"<path d='M36.2 3 L43.7 25 M32.63 15 L63 15' stroke='{FLAGGED}' {common}/>"        # A, crossbar, baseline out
         "</svg>"
     )
 
