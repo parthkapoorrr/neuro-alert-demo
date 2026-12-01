@@ -140,4 +140,3 @@ Publication and IP filing.
 👥 Contributors
 Name - Role
 Parth Kapoor - Technical Lead — AI architecture, Streamlit app, integration
-Rijjul Garg -	Medical Lead — Clinical heuristics, HRV validation, interpretation
