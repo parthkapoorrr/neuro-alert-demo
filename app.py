@@ -1918,18 +1918,18 @@ HOW_IT_WORKS = """
 
 def logo_svg(color=CLEAR):
     """
-    The NeuroAlert mark: one ECG trace whose spikes spell N and A. Baseline and a small
-    P-wave lead into the N (entering halfway up its left leg). From the N's top-right end
-    the trace drops to the baseline, and the A starts right there: down to its left foot,
-    up to the peak, down to its right foot and back to the baseline, which also forms the
-    A's crossbar. A T-wave and the baseline finish it.
+    The NeuroAlert mark, drawn from the owner's sketch: one ECG complex that spells NA.
+    The baseline runs in from the left and rises straight into the N's left leg, falls
+    below the baseline (the N's diagonal), then one long stroke climbs to the second peak:
+    it is both the N's right leg and the A's left leg. The A's right leg falls past the
+    baseline and ends low. The baseline restarts where it crosses the shared stroke and
+    runs to the right edge, forming the A's crossbar.
     """
-    trace = ("M1 16 L9 16 L11 13.5 L13 16 L16.49 16 "    # baseline and P-wave
-             "L16 25 L17.2 3 L25.8 25 L27 3 "            # N
-             "L29 16 L32 16 "                             # N's end drops to the baseline, short flat
-             "L33.5 25 L39.5 3 L45.5 25 L47 16 "         # A: down, up to the peak, down, back
-             "L51 16 L54 13 L57 16 L63 16")              # T-wave and baseline
-    crossbar = "M35.95 16 L43.05 16"                     # A's crossbar, on the baseline
+    trace = ("M1 15 L10.3 15 "             # baseline in from the left
+             "L18.2 3 L26.4 25 "           # N: up from the baseline, diagonal down
+             "L37.3 3 "                    # shared stroke: N's right leg = A's left leg
+             "L49.8 25")                   # A's right leg, ending below the baseline
+    crossbar = "M31.35 15 L63 15"          # baseline again: the A's crossbar, out to the right
     return (f"<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
             f"<path d='{trace} {crossbar}' fill='none' stroke='{color}' stroke-width='2.3' "
             f"stroke-linejoin='round' stroke-linecap='round'/></svg>")
