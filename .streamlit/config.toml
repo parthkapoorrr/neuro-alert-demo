@@ -4,9 +4,13 @@ maxUploadSize = 500
 [browser]
 gatherUsageStats = false
 
+[client]
+toolbarMode = "minimal"
+
 [theme]
 base = "light"
-primaryColor = "#db7093"
-backgroundColor = "#fffafc"
-secondaryBackgroundColor = "#ffebf0"
-textColor = "#2d1a23"
+primaryColor = "#0072B2"
+backgroundColor = "#F3F5F8"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#16213A"
+font = "Atkinson Hyperlegible Next:https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;0,700;1,400&display=swap"

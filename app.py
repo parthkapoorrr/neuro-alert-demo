@@ -85,27 +85,43 @@ POPULATION_MEDIANS = {
     'lf_hf_ratio': 1.5,
 }
 
-# Color palette (Pastel Pink Theme)
-PRIMARY_COLOR = '#db7093'    # Darker pink
-SECONDARY_COLOR = '#ffd1dc'  # Pastel pink
-BACKGROUND_COLOR = '#fffafc' # Pinkish white
-ACCENT_COLOR = '#FF69B4'     # Hot pink
-DARK_TEXT = '#2d1a23'        # Dark rose for text
-LIGHT_BORDER = '#ffebf0'     # Lightest pink
+# Design tokens. Colour carries meaning only: blue = clear, vermillion = flagged,
+# purple = recorded seizure (Okabe-Ito based, readable with colour blindness).
+# The salmon grid is standard ECG paper and is the page's one decorative element.
+INK = '#16213A'            # text and ECG traces
+INK_MUTED = '#5A6478'      # secondary text, axis labels
+PAGE = '#F3F5F8'           # page background
+PANEL = '#FFFFFF'          # chart and table background
+RULE = '#DCE1E8'           # hairlines
+GRID_MAJOR = '#EFA79B'     # ECG paper, 5 mm squares
+GRID_MINOR = '#F8DAD4'     # ECG paper, 1 mm squares
+CLEAR = '#0072B2'          # not flagged
+FLAGGED = '#D55E00'        # flagged / high risk (fills)
+FLAGGED_TEXT = '#A84A00'   # flagged, for text on white (AA contrast)
+EVENT = '#A23E8C'          # recorded seizure
+EVENT_FILL = 'rgba(162, 62, 140, 0.13)'
+AI_LINE = '#8A93A6'        # AI probability line
+FONT_FAMILY = "'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif"
 
-# Risk status colors
-COLOR_HIGH_RISK = '#ff6b6b'
-COLOR_BORDERLINE = '#ffd166'
-COLOR_LOW_RISK = '#98e37e'
+# Older names, still used by the PDF report
+PRIMARY_COLOR = '#9AA5B5'
+SECONDARY_COLOR = '#EEF1F5'
+BACKGROUND_COLOR = PAGE
+ACCENT_COLOR = CLEAR
+DARK_TEXT = INK
+LIGHT_BORDER = '#F5F7FA'
+COLOR_HIGH_RISK = FLAGGED
+COLOR_BORDERLINE = '#E69F00'
+COLOR_LOW_RISK = CLEAR
 
 # ============================================================================
 # STREAMLIT CONFIGURATION
 # ============================================================================
 st.set_page_config(
-    page_title="NeuroAlert - AI Seizure Prediction",
+    page_title="NeuroAlert: ECG seizure-risk screening",
     page_icon="🧠",
     layout="wide",
-    initial_sidebar_state="expanded"  # Reverted to always expanded
+    initial_sidebar_state="auto"
 )
 
 # Upload limit (500 MB) and theme are set in .streamlit/config.toml
@@ -203,112 +219,94 @@ def get_seizure_intervals_for_file(filename):
     return intervals
 
 # ============================================================================
-# CSS STYLING (Pastel Pink Theme)
+# STYLES
 # ============================================================================
 st.markdown(f"""
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;0,700;1,400&display=swap');
+
 :root {{
-    --primary-color: {PRIMARY_COLOR};
-    --secondary-color: {SECONDARY_COLOR};
-    --background-color: {BACKGROUND_COLOR};
-    --accent-color: {ACCENT_COLOR};
-    --dark-text: {DARK_TEXT};
-    --light-border: {LIGHT_BORDER};
-    --risk-high-color: {COLOR_HIGH_RISK};
-    --risk-low-color: {COLOR_LOW_RISK};
-    --risk-borderline-color: {COLOR_BORDERLINE};
+    --ink: {INK}; --muted: {INK_MUTED}; --page: {PAGE}; --panel: {PANEL}; --rule: {RULE};
+    --grid-major: {GRID_MAJOR}; --grid-minor: {GRID_MINOR};
+    --clear: {CLEAR}; --flagged: {FLAGGED}; --flagged-text: {FLAGGED_TEXT}; --event: {EVENT};
 }}
+html, body, .stApp, [data-testid="stSidebar"], button, input, textarea, select,
+[data-testid="stMarkdownContainer"], [data-testid="stWidgetLabel"] {{ font-family: {FONT_FAMILY}; }}
+.stApp {{ background: var(--page); color: var(--ink); }}
+#MainMenu, footer {{ visibility: hidden; }}
+[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ max-width: 1120px; padding-top: 2.4rem; padding-bottom: 3rem; }}
+p, li {{ line-height: 1.55; }}
+h1, h2, h3, h4 {{ color: var(--ink); font-family: {FONT_FAMILY}; letter-spacing: -0.01em; }}
 
-.stApp {{ background: linear-gradient(135deg, var(--background-color) 0%, var(--light-border) 100%); }}
-#MainMenu, footer, header {{visibility: hidden;}}
+/* Hero: the ECG paper strip is the page's one decorative element */
+.na-top {{ display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.8rem; }}
+.na-brand {{ font-weight: 700; font-size: 1.1rem; color: var(--ink); }}
+.na-top a {{ color: var(--clear); text-decoration: none; }}
+.na-top a:hover {{ text-decoration: underline; }}
+.na-hero h1 {{ font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.08; font-weight: 700; margin: 0 0 0.9rem 0; padding: 0; max-width: 17ch; }}
+.na-lede {{ font-size: 1.15rem; color: var(--muted); max-width: 62ch; margin: 0 0 1.6rem 0; }}
+.na-strip {{ margin: 0 0 0.6rem 0; background: #fff; border: 1px solid var(--grid-major); }}
+.na-strip .na-paper {{ overflow: hidden; }}
+.na-strip svg {{ display: block; width: 100%; height: auto; }}
+.na-strip figcaption {{ font-size: 0.85rem; color: var(--muted); padding: 0.45rem 0.75rem; border-top: 1px solid var(--grid-minor); }}
 
-.main-title {{
-    text-align: center; padding: 2rem 0; margin-bottom: 2rem;
-    background: linear-gradient(135deg, var(--primary-color) 0%, var(--accent-color) 100%);
-    border-radius: 20px; box-shadow: 0 10px 40px rgba(219, 112, 147, 0.3);
-    animation: glow 2s ease-in-out infinite alternate;
+/* Steps: the content is a real sequence, so the steps are numbered */
+.na-step {{ display: flex; align-items: baseline; gap: 0.8rem; margin: 2.4rem 0 0.3rem 0; padding-top: 1.5rem; border-top: 1px solid var(--rule); }}
+.na-step .n {{ font-weight: 700; color: var(--muted); font-size: 1.1rem; font-variant-numeric: tabular-nums; }}
+.na-step h2 {{ font-size: 1.5rem; font-weight: 700; margin: 0; padding: 0; }}
+.na-help {{ color: var(--muted); margin: 0 0 1.1rem 0; max-width: 72ch; }}
+
+/* Baseline figures */
+.na-stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); background: var(--panel); border: 1px solid var(--rule); margin: 0.4rem 0 1.2rem 0; }}
+.na-stat {{ padding: 0.75rem 1rem; border-right: 1px solid var(--rule); }}
+.na-stat:last-child {{ border-right: none; }}
+.na-stat .v {{ font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }}
+.na-stat .v small {{ font-size: 0.85rem; font-weight: 400; color: var(--muted); }}
+.na-stat .k {{ font-size: 0.88rem; color: var(--muted); }}
+
+/* Notes */
+.na-note {{ border-left: 3px solid var(--rule); padding: 0.15rem 0 0.15rem 0.9rem; margin: 0.4rem 0 1rem 0; max-width: 80ch; }}
+.na-note.event {{ border-left-color: var(--event); }}
+.na-note.warn {{ border-left-color: #E69F00; }}
+.na-swatch {{ display: inline-block; width: 0.8em; height: 0.8em; vertical-align: -0.05em; margin-right: 0.25em; }}
+
+/* Verdict */
+.na-verdict {{ background: var(--panel); border: 1px solid var(--rule); border-left: 6px solid var(--clear); padding: 1.1rem 1.3rem; margin: 0.6rem 0 1.4rem 0; }}
+.na-verdict.flagged {{ border-left-color: var(--flagged); }}
+.na-verdict h3 {{ margin: 0 0 0.35rem 0; padding: 0; font-size: 1.55rem; color: var(--clear); }}
+.na-verdict.flagged h3 {{ color: var(--flagged-text); }}
+.na-verdict p {{ margin: 0; }}
+.na-cells {{ display: flex; gap: 4px; margin-top: 0.9rem; max-width: 560px; }}
+.na-cells span {{ flex: 1; height: 12px; background: #BFD3E6; }}
+.na-cells span.on {{ background: var(--flagged); }}
+.na-cells span.off {{ background: repeating-linear-gradient(45deg, #E3E7EC, #E3E7EC 3px, #fff 3px, #fff 6px); }}
+
+/* Controls */
+.stButton > button, .stDownloadButton > button {{ border-radius: 6px; font-weight: 600; }}
+.stButton > button[kind="primary"] {{ background: var(--ink); border: 1px solid var(--ink); color: #fff; }}
+.stButton > button[kind="primary"]:hover {{ background: #26375E; border-color: #26375E; color: #fff; }}
+.stButton > button[kind="secondary"] {{ background: #fff; border: 1px solid #AEB7C4; color: var(--ink); }}
+button:focus-visible {{ outline: 3px solid var(--clear) !important; outline-offset: 2px; }}
+[data-testid="stSidebar"] {{ border-right: 1px solid var(--rule); }}
+[data-testid="stSidebar"] h3 {{ font-size: 1rem; margin: 1.3rem 0 0.2rem 0; padding: 0; }}
+[data-testid="stFileUploaderDropzone"] {{ background: #fff; border: 1px dashed #AEB7C4; border-radius: 6px; }}
+[data-testid="stExpander"] details {{ border: 1px solid var(--rule); border-radius: 6px; background: #fff; }}
+[data-testid="stDataFrame"] {{ border: 1px solid var(--rule); }}
+
+.na-foot {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.92rem; }}
+
+@media (max-width: 640px) {{
+    .block-container {{ padding-top: 1.4rem; }}
+    .na-stat {{ border-right: none; border-bottom: 1px solid var(--rule); }}
+    .na-stat:last-child {{ border-bottom: none; }}
+    /* On a phone, show the first seconds of the strip at a readable size rather than all of it squeezed */
+    .na-strip .na-paper svg {{ width: 230%; max-width: none; }}
 }}
-.main-title h1 {{ color: #FFFFFF !important; font-size: 4rem !important; font-weight: 900 !important; margin: 0 !important; text-shadow: 0 0 20px rgba(255, 255, 255, 0.5); letter-spacing: 2px; }}
-.main-title p {{ color: var(--light-border) !important; font-size: 1.3rem !important; margin: 10px 0 0 0 !important; font-weight: 300; opacity: 0.95; }}
-
-@keyframes glow {{
-    from {{ box-shadow: 0 10px 40px rgba(219, 112, 147, 0.3), 0 0 20px rgba(255, 209, 220, 0.2); }}
-    to {{ box-shadow: 0 15px 60px rgba(219, 112, 147, 0.5), 0 0 40px rgba(255, 209, 220, 0.4); }}
+@media (prefers-reduced-motion: reduce) {{
+    * {{ transition: none !important; animation: none !important; }}
 }}
-
-@keyframes pulse-high-risk {{
-    0%, 100% {{ box-shadow: 0 10px 40px rgba(255, 107, 107, 0.4); }}
-    50% {{ box-shadow: 0 15px 60px rgba(255, 107, 107, 0.7); }}
-}}
-
-@keyframes pulse-low-risk {{
-    0%, 100% {{ box-shadow: 0 10px 40px rgba(152, 227, 126, 0.4); }}
-    50% {{ box-shadow: 0 15px 60px rgba(152, 227, 126, 0.6); }}
-}}
-
-[data-testid="stSidebar"] {{ background: linear-gradient(180deg, var(--primary-color) 0%, var(--accent-color) 100%); padding: 2rem 1rem; }}
-[data-testid="stSidebar"] * {{ color: #FFFFFF !important; }}
-
-[data-testid="stFileUploader"] {{ background: rgba(255, 255, 255, 0.15); border: 2px dashed var(--secondary-color); border-radius: 15px; padding: 2rem; }}
-[data-testid="stFileUploader"] section {{ color: {DARK_TEXT} !important; font-weight: 800 !important; background: rgba(255, 255, 255, 0.95) !important; padding: 10px 15px !important; border-radius: 10px !important; }}
-[data-testid="stFileUploader"] label, [data-testid="stFileUploader"] p, [data-testid="stFileUploader"] span {{ color: var(--dark-text) !important; font-weight: 600 !important; }}
-[data-testid="stFileUploader"] button {{
-    background: linear-gradient(135deg, var(--primary-color) 0%, var(--accent-color) 100%) !important;
-    color: #FFFFFF !important; border: 2px solid var(--accent-color) !important; font-weight: 700 !important;
-}}
-
-.stButton > button {{ background: linear-gradient(135deg, var(--secondary-color) 0%, #ffe0e9 100%); color: var(--dark-text); border: none; padding: 0.8rem 2rem; font-size: 1.1rem; font-weight: 700; border-radius: 12px; }}
-.stButton > button:hover {{ background: linear-gradient(135deg, #ffe0e9 0%, var(--secondary-color) 100%); transform: translateY(-2px); box-shadow: 0 6px 25px rgba(255, 209, 220, 0.5); }}
-
-.stSlider > div > div > div {{ background: linear-gradient(90deg, var(--primary-color) 0%, var(--secondary-color) 100%) !important; }}
-.stSlider > div > div > div > div {{ background: var(--primary-color) !important; border: 3px solid #FFFFFF !important; }}
-
-.glow-card {{ background: rgba(255, 255, 255, 0.95); border: 2px solid var(--secondary-color); border-radius: 20px; padding: 2rem; margin: 1rem 0; box-shadow: 0 8px 32px rgba(219, 112, 147, 0.15); }}
-.glow-card, .glow-card p, .glow-card li {{ color: {DARK_TEXT} !important; }}
-
-.metric-card {{ background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, var(--background-color) 100%); border: 2px solid var(--secondary-color); border-radius: 15px; padding: 1rem; text-align: center; box-shadow: 0 4px 20px rgba(219, 112, 147, 0.1); height: 100%; }}
-.metric-card p, .metric-card h4 {{ color: {DARK_TEXT} !important; }}
-
-.stMetric {{ background: rgba(255, 250, 252, 0.5); padding: 10px; border-radius: 8px; }}
-.stMetric label, .stMetric [data-testid="stMetricLabel"] {{ color: {DARK_TEXT} !important; font-weight: 700 !important; opacity: 0.8; }}
-.stMetric [data-testid="stMetricValue"] {{ color: {DARK_TEXT} !important; font-weight: 800 !important; }}
-
-/* Color fix for expander text */
-.stExpander {{ border-color: var(--secondary-color) !important; }}
-.stExpander p, .stExpander li, .stExpander .stMarkdown p, .stExpander .stMetric label, .stExpander [data-testid="stMetricValue"], .stExpander .stInfo p {{
-    color: var(--dark-text) !important;
-}}
-.stExpander [data-testid="stMetricLabel"] {{ color: var(--dark-text) !important; opacity: 0.7; }}
-
-
-.risk-high {{ background: linear-gradient(135deg, var(--primary-color) 0%, var(--accent-color) 100%); border: 3px solid var(--secondary-color); border-radius: 20px; padding: 3rem 2rem; text-align: center; animation: pulse-high-risk 2s ease-in-out infinite; }}
-.risk-high h1, .risk-high p {{ color: #FFFFFF !important; text-shadow: 0 0 20px rgba(255, 71, 87, 0.6); }}
-
-.risk-low {{ background: linear-gradient(135deg, #A0E7A0 0%, #50C878 100%); border: 3px solid #C8E6C8; border-radius: 20px; padding: 3rem 2rem; text-align: center; animation: pulse-low-risk 2s ease-in-out infinite; }}
-.risk-low h1, .risk-low p {{ color: #FFFFFF !important; text-shadow: 0 0 20px rgba(40, 167, 69, 0.6); }}
-
-.baseline-info {{ background: linear-gradient(135deg, #E8F5E9 0%, #C8E6C9 100%); border: 2px solid #81C784; border-radius: 12px; padding: 1rem; margin: 1rem 0; }}
-.baseline-info h4 {{ color: #2E7D32 !important; margin: 0 0 8px 0 !important; }}
-.baseline-info p {{ color: #1B5E20 !important; margin: 3px 0 !important; font-size: 0.95rem; }}
-
-h1, h2, h3 {{ color: var(--primary-color) !important; font-weight: 700; }}
-p, li, span, div {{ color: {DARK_TEXT}; }}
-
-/* Fix for tab labels */
-[data-testid="stTabs"] button {{ color: var(--dark-text); }}
-[data-testid="stTabs"] button[aria-selected="true"] {{ color: var(--primary-color); }}
 </style>
-""", unsafe_allow_html=True)
-
-# ============================================================================
-# TITLE
-# ============================================================================
-# Reverted to original title block
-st.markdown("""
-<div class='main-title'>
-    <h1>🧠 NeuroAlert</h1>
-    <p>AI + Adaptive Heuristic Seizure Risk Prediction</p>
-</div>
 """, unsafe_allow_html=True)
 
 
@@ -1106,6 +1104,9 @@ def check_biomarker_heuristics_population(hrv_metrics, prev_hrv_metrics):
 # ============================================================================
 # VISUALIZATION FUNCTIONS
 # ============================================================================
+# All charts use SVG traces (go.Scatter / go.Bar), never WebGL: browsers allow only
+# ~16 WebGL contexts per page and silently drop the oldest, which once blanked the
+# main ECG chart after an analysis.
 
 def minmax_downsample(signal_data, fs, max_points=1500, time_scale=1.0):
     """
@@ -1126,270 +1127,270 @@ def minmax_downsample(signal_data, fs, max_points=1500, time_scale=1.0):
     return t[idx], y[idx]
 
 
-# The small charts use SVG traces (go.Scatter). Browsers allow only ~16 WebGL contexts
-# per page, and after an analysis the page holds a dozen charts: with WebGL everywhere
-# the browser silently dropped the oldest one, which was the main ECG chart.
-def create_mini_segment_plot(segment_ecg, fs):
-    """Create small ECG plot for segment card (120px height)."""
-    t, y = minmax_downsample(np.asarray(segment_ecg) * V_TO_MV, fs, max_points=1200)
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        x=t, y=y,
-        mode='lines',
-        line=dict(width=1.5, color=PRIMARY_COLOR),
-        hovertemplate='Time: %{x:.2f}s<br>Amplitude: %{y:.3f} mV<extra></extra>'
-    ))
-    fig.update_layout(
-        height=120,
-        margin=dict(t=5, b=5, l=5, r=5),
-        xaxis=dict(visible=False),
-        yaxis=dict(visible=False),
-        plot_bgcolor='#fff4f7',
-        paper_bgcolor='rgba(0,0,0,0)',
-        showlegend=False
-    )
-    return fig
-
-def create_dual_panel_ecg(full_ecg, fs, window_start_min, window_end_min, total_duration_min, seizure_intervals=None):
+def ecg_strip_svg(ecg_mv, fs, start_s=0.0, seconds=8.0):
     """
-    Create dual-panel ECG visualization:
-    - Top: Full recording overview with window highlight
-    - Bottom: Zoomed 10-minute window detail
+    Draw an ECG rhythm strip on standard ECG paper as inline SVG:
+    25 mm/s and 10 mm/mV, 1 mm minor squares and 5 mm major squares.
     """
-    fig = make_subplots(
-        rows=2, cols=1,
-        row_heights=[0.3, 0.7],
-        vertical_spacing=0.05,
-        subplot_titles=("Full Recording Overview", "10-Minute Analysis Window (Zoomed)")
-    )
-    
-    full_ecg = np.asarray(full_ecg) * V_TO_MV  # display in millivolts
+    a = int(start_s * fs)
+    seg = np.asarray(ecg_mv[a:a + int(seconds * fs)], dtype=np.float64)
+    if len(seg) < fs:
+        return None
+    seg = seg - np.median(seg)
+    lo = np.floor((np.percentile(seg, 0.5) - 0.25) * 2) / 2   # snap to 0.5 mV (5 mm)
+    hi = np.ceil((np.percentile(seg, 99.5) + 0.25) * 2) / 2
+    width_mm, height_mm = len(seg) / fs * 25.0, (hi - lo) * 10.0
 
-    # TOP PANEL: Overview (downsampled for performance)
-    display_fs = 10  # 10 Hz display
-    step = max(1, int(fs / display_fs))
-    display_signal = full_ecg[::step]
-    time_display = np.arange(len(display_signal)) * step / fs / 60
+    lines = []
+    for i in range(int(width_mm) + 1):
+        major = i % 5 == 0
+        lines.append(f'<line x1="{i}" y1="0" x2="{i}" y2="{height_mm:.1f}" stroke="{GRID_MAJOR if major else GRID_MINOR}" stroke-width="{0.22 if major else 0.12}"/>')
+    for j in range(int(round(height_mm)) + 1):
+        major = j % 5 == 0
+        lines.append(f'<line x1="0" y1="{j}" x2="{width_mm:.1f}" y2="{j}" stroke="{GRID_MAJOR if major else GRID_MINOR}" stroke-width="{0.22 if major else 0.12}"/>')
 
-    fig.add_trace(go.Scattergl(
-        x=time_display, y=display_signal,
-        mode='lines',
-        name='Full ECG',
-        line=dict(color='rgba(224, 109, 145, 0.4)', width=1.0),
-        hovertemplate='Time: %{x:.2f} min<br>Amplitude: %{y:.3f} mV<extra></extra>'
-    ), row=1, col=1)
-    
-    # Highlight current window
-    fig.add_vrect(
-        x0=window_start_min, x1=window_end_min,
-        fillcolor=SECONDARY_COLOR, opacity=0.3,
-        layer="below", line_width=2, line_color=PRIMARY_COLOR,
-        row=1, col=1
-    )
-    
-    # Add seizure overlays if present
-    if seizure_intervals:
-        for i, (s, e) in enumerate(seizure_intervals):
-            s_min, e_min = s / 60, e / 60
-            if s_min < total_duration_min:
-                # BUG FIX: Removed 'hovertemplate' from add_vrect
-                fig.add_vrect(x0=s_min, x1=e_min, fillcolor="rgba(255, 0, 0, 0.3)", layer="above", 
-                            line_width=2, line_color="red", row=1, col=1,
-                            name=f"Seizure {i+1}")
-    
-    # BOTTOM PANEL: Zoomed window
-    window_start_sample = int(window_start_min * 60 * fs)
-    window_end_sample = int(window_end_min * 60 * fs)
-    zoom_step = max(1, int(fs / 50))  # 50 Hz display
-    ecg_window = full_ecg[window_start_sample:window_end_sample:zoom_step]
-    time_window = np.arange(len(ecg_window)) * zoom_step / fs / 60 + window_start_min
-    
-    fig.add_trace(go.Scattergl(
-        x=time_window, y=ecg_window,
-        mode='lines',
-        name='ECG Waveform (Zoomed)',
-        line=dict(color=PRIMARY_COLOR, width=1.5),
-        hovertemplate='Time: %{x:.2f} min<br>Amplitude: %{y:.3f} mV<extra></extra>'
-    ), row=2, col=1)
-    
-    # Add seizure overlays on zoom
-    if seizure_intervals:
-        for i, (s, e) in enumerate(seizure_intervals):
-            s_min, e_min = s / 60, e / 60
-            if s_min < window_end_min and e_min > window_start_min:
-                # BUG FIX: Removed 'hovertemplate' from add_vrect
-                fig.add_vrect(x0=max(s_min, window_start_min), x1=min(e_min, window_end_min), 
-                            fillcolor="rgba(255, 0, 0, 0.25)", layer="above", line_width=2, line_color="red", row=2, col=1,
-                            name=f"Seizure {i+1}")
-    
-    # Styling
-    axis_font = dict(color=DARK_TEXT, family='Arial', size=11)
-    
-    fig.update_xaxes(
-        title_text="Time (minutes)", gridcolor='rgba(45, 26, 35, 0.15)', showgrid=True,
-        title_font=axis_font, tickfont=axis_font,
-        row=1, col=1
-    )
-    fig.update_xaxes(
-        title_text="Time (minutes)", gridcolor='rgba(45, 26, 35, 0.2)', showgrid=True, dtick=1,
-        title_font=axis_font, tickfont=axis_font,
-        row=2, col=1
-    )
-    
-    # BUG FIX: Corrected y-axis grid styling
-    fig.update_yaxes(
-        title_text="Amplitude (mV)", gridcolor='rgba(45, 26, 35, 0.15)', showgrid=True,
-        title_font=axis_font, tickfont=axis_font,
-        row=1, col=1
-    )
-    fig.update_yaxes(
-        title_text="Amplitude (mV)", gridcolor='rgba(45, 26, 35, 0.2)', showgrid=True, 
-        zerolinecolor='rgba(45, 26, 35, 0.4)', zerolinewidth=2,
-        dtick=0.5,
-        minor=dict(
-            dtick=0.1,
-            gridcolor='rgba(45, 26, 35, 0.1)',
-            showgrid=True
-        ),
-        title_font=axis_font, tickfont=axis_font,
-        row=2, col=1
-    )
-    
-    fig.update_layout(
-        height=700,
-        hovermode='x unified',
-        plot_bgcolor='rgba(255, 255, 255, 0.9)',
-        paper_bgcolor='rgba(0,0,0,0)',
-        font=dict(color=DARK_TEXT, family='Arial', size=11),
-        legend=dict(
-            orientation='h', y=1.02, x=1, xanchor='right', 
-            bgcolor='rgba(255, 255, 255, 0.95)', 
-            bordercolor=PRIMARY_COLOR, borderwidth=1,
-            font=dict(color=DARK_TEXT)
-        ),
-        margin=dict(l=60, r=40, t=80, b=60)
-    )
-    
-    for annotation in fig['layout']['annotations']:
-        annotation['font'] = dict(size=14, color=DARK_TEXT, family='Arial Black')
-    
-    return fig
+    xs = np.arange(len(seg)) / fs * 25.0
+    ys = (hi - np.clip(seg, lo, hi)) * 10.0
+    points = " ".join(f"{x:.2f},{y:.2f}" for x, y in zip(xs, ys))
+    return (f'<svg viewBox="0 0 {width_mm:.1f} {height_mm:.1f}" preserveAspectRatio="xMidYMid meet" '
+            f'role="img" aria-label="ECG rhythm strip, {seconds:.0f} seconds" xmlns="http://www.w3.org/2000/svg">'
+            f'<rect width="{width_mm:.1f}" height="{height_mm:.1f}" fill="#FFFFFF"/>{"".join(lines)}'
+            f'<polyline points="{points}" fill="none" stroke="{INK}" stroke-width="0.32" stroke-linejoin="round"/></svg>')
 
-def create_mini_navigator(full_ecg, fs, window_start_min, window_end_min, total_duration_min):
-    """Create mini signal navigator strip (80px height)."""
-    time_display, display_signal = minmax_downsample(np.asarray(full_ecg) * V_TO_MV, fs, max_points=3000, time_scale=1 / 60)
 
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        x=time_display, y=display_signal,
-        mode='lines',
-        line=dict(color='rgba(224, 109, 145, 0.5)', width=0.5),
-        hoverinfo='skip'
-    ))
-    
-    fig.add_vrect(x0=window_start_min, x1=window_end_min, fillcolor=PRIMARY_COLOR, opacity=0.4, line_width=1, line_color=PRIMARY_COLOR)
-    
-    fig.update_layout(
-        height=80,
-        margin=dict(t=5, b=25, l=40, r=40),
-        xaxis=dict(
-            title="Minutes", 
-            tickfont=dict(size=9, color=DARK_TEXT), 
-            title_font=dict(size=10, color=DARK_TEXT)
-        ),
-        yaxis=dict(visible=False),
-        plot_bgcolor='rgba(255, 250, 252, 0.5)',
-        paper_bgcolor='rgba(0,0,0,0)',
-        showlegend=False
-    )
-    return fig
+@st.cache_data(show_spinner=False)
+def heart_rate_series(ecg_data, fs, chunk_s=120):
+    """
+    Beat-by-beat heart rate over a whole recording, for display.
 
-def create_segment_status_timeline(segment_results):
-    """Create color-coded segment status bar."""
-    fig = go.Figure()
-    
-    for seg in segment_results:
-        if seg is None:
+    Beats come from the same Pan-Tompkins detector as the analysis, run in 2-minute
+    chunks. Intervals outside 0.3-2.0 s, or more than 30% away from the median of
+    their 9 neighbours, are dropped so electrode glitches don't show up as heart-rate
+    spikes. The analysis itself does not use this series.
+    Returns (beat time in minutes, heart rate in bpm).
+    """
+    n = len(ecg_data)
+    step, pad = int(chunk_s * fs), int(5 * fs)
+    beats = []
+    for start in range(0, n, step):
+        a, b = max(0, start - pad), min(n, start + step)
+        if b - a < 4 * fs:
             continue
-        seg_idx = seg['segment_idx']
-        final_risk = seg['final_risk']
-        
-        if final_risk == 1:
-            color = COLOR_HIGH_RISK
-            status = "High Risk"
-        elif seg['final_score'] > 0.5:
-            color = COLOR_BORDERLINE
-            status = "Borderline"
-        else:
-            color = COLOR_LOW_RISK
-            status = "Low Risk"
-        
-        hover_text = (
-            f"<b>Segment {seg_idx}</b> ({seg['start_min']:.1f}-{seg['end_min']:.1f} min)<br>"
-            f"<b>Status: {status}</b><br>"
-            f"Final Score: {seg['final_score']*100:.1f}%<br>"
-            f"AI Prob: {seg['ai_prob']*100:.1f}%<br>"
-            f"Heuristic Score: {seg['heuristic_score']*100:.1f}%<br>"
-            f"Rules: {seg['rules_triggered']}"
-        )
-        
-        fig.add_trace(go.Bar(
-            y=[1], x=[1], # Each segment has a width of 1
-            orientation='h',
-            marker=dict(color=color),
-            hovertemplate=hover_text + '<extra></extra>',
-            name=f"Seg {seg_idx}"
-        ))
-    
+        peaks = pan_tompkins_detector(remove_powerline(ecg_data[a:b], fs), fs)
+        beats.extend((np.asarray(peaks) + a).tolist())
+    if len(beats) < 3:
+        return np.array([]), np.array([])
+    beats = np.unique(np.asarray(beats))
+    kept = [beats[0]]
+    for b in beats[1:]:
+        if b - kept[-1] > 0.25 * fs:
+            kept.append(b)
+    t = np.asarray(kept) / fs
+    rr = np.diff(t)
+    local = pd.Series(rr).rolling(9, center=True, min_periods=3).median().to_numpy()
+    ok = (rr > 0.3) & (rr < 2.0) & (np.abs(rr - local) <= 0.3 * local)
+    return t[1:][ok] / 60.0, 60.0 / rr[ok]
+
+
+def _style_axes(fig, height, margin=None, legend=False):
     fig.update_layout(
-        height=80,
-        margin=dict(t=20, b=40, l=20, r=20),
-        xaxis=dict(visible=False, range=[0, 5]),
-        yaxis=dict(visible=False),
-        plot_bgcolor='rgba(255, 255, 255, 0.9)',
-        paper_bgcolor='rgba(0,0,0,0)',
-        barmode='stack',
-        showlegend=False
+        height=height,
+        margin=margin or dict(l=64, r=16, t=30, b=44),
+        paper_bgcolor=PANEL, plot_bgcolor=PANEL,
+        font=dict(family=FONT_FAMILY, size=13, color=INK),
+        hoverlabel=dict(font=dict(family=FONT_FAMILY, size=13), bgcolor='#FFFFFF', bordercolor=RULE),
+        showlegend=legend,
     )
+    axis = dict(showline=True, linecolor=RULE, ticks='outside', tickcolor=RULE, zeroline=False,
+                gridcolor='#EDF0F4', title_font=dict(size=13, color=INK_MUTED), tickfont=dict(size=12, color=INK_MUTED))
+    fig.update_xaxes(**axis)
+    fig.update_yaxes(**axis)
     return fig
 
-def create_biomarker_trends(segment_results):
-    """Create line chart showing biomarker trends across segments."""
-    valid_segments = [s for s in segment_results if s is not None]
+
+def _mark_seizures(fig, seizure_intervals, x0, x1, label=True, **kwargs):
+    for i, (s, e) in enumerate(seizure_intervals or []):
+        s_min, e_min = s / 60, e / 60
+        if s_min < x1 and e_min > x0:
+            fig.add_vrect(x0=max(s_min, x0), x1=min(e_min, x1), fillcolor=EVENT_FILL,
+                          line=dict(color=EVENT, width=1), layer='below', **kwargs)
+            if label and i == 0:
+                fig.add_annotation(x=max(s_min, x0), y=1.0, yref='paper', xanchor='left', yanchor='bottom',
+                                   text='Recorded seizure', showarrow=False, font=dict(color=EVENT, size=12))
+
+
+def create_overview_figure(hr_t, hr_bpm, total_min, window_start, window_end, seizure_intervals):
+    """Heart rate across the whole recording, with the selected window and recorded seizures."""
+    fig = go.Figure()
+    if len(hr_t):
+        edges = np.arange(0, total_min + 1 / 6, 1 / 6)  # 10-second bins
+        idx = np.digitize(hr_t, edges)
+        xs, ys = [], []
+        for k in range(1, len(edges)):
+            m = idx == k
+            if m.sum() >= 3:
+                xs.append((edges[k - 1] + edges[k]) / 2)
+                ys.append(float(np.median(hr_bpm[m])))
+        fig.add_trace(go.Scatter(x=xs, y=ys, mode='lines', line=dict(color=INK, width=1.6),
+                                 hovertemplate='%{x:.1f} min: %{y:.0f} bpm<extra></extra>'))
+    fig.add_vrect(x0=window_start, x1=window_end, fillcolor='rgba(0, 114, 178, 0.08)',
+                  line=dict(color=CLEAR, width=1.5), layer='below')
+    fig.add_annotation(x=window_start, y=1.0, yref='paper', xanchor='left', yanchor='bottom',
+                       text='Selected window', showarrow=False, font=dict(color=CLEAR, size=12))
+    _mark_seizures(fig, seizure_intervals, 0, total_min)
+    _style_axes(fig, 210, margin=dict(l=64, r=16, t=30, b=44))
+    fig.update_xaxes(title_text='Time in recording (min)', range=[0, total_min])
+    fig.update_yaxes(title_text='Heart rate (bpm)')
+    fig.update_layout(hovermode='x')
+    return fig
+
+
+def create_window_figure(filtered_ecg, fs, window_start, window_end, seizure_intervals, hr_t, hr_bpm):
+    """The selected 10 minutes: ECG on paper-style grid, with beat-by-beat heart rate below."""
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.66, 0.34], vertical_spacing=0.07)
+    a, b = int(window_start * 60 * fs), int(window_end * 60 * fs)
+    t, y = minmax_downsample(np.asarray(filtered_ecg[a:b]) * V_TO_MV, fs, max_points=6000, time_scale=1 / 60)
+    fig.add_trace(go.Scatter(x=t + window_start, y=y, mode='lines', line=dict(color=INK, width=0.8),
+                             hovertemplate='%{x:.2f} min: %{y:.2f} mV<extra></extra>'), row=1, col=1)
+    if len(hr_t):
+        m = (hr_t >= window_start) & (hr_t <= window_end)
+        fig.add_trace(go.Scatter(x=hr_t[m], y=hr_bpm[m], mode='lines', line=dict(color=INK, width=1.3),
+                                 hovertemplate='%{x:.2f} min: %{y:.0f} bpm<extra></extra>'), row=2, col=1)
+    for s, e in seizure_intervals or []:
+        s_min, e_min = s / 60, e / 60
+        if s_min < window_end and e_min > window_start:
+            fig.add_vrect(x0=max(s_min, window_start), x1=min(e_min, window_end), fillcolor=EVENT_FILL,
+                          line=dict(color=EVENT, width=1), layer='below', row='all', col=1)
+            fig.add_annotation(x=max(s_min, window_start), y=1.0, yref='paper', xanchor='left', yanchor='bottom',
+                               text='Recorded seizure', showarrow=False, font=dict(color=EVENT, size=12))
+            break
+    _style_axes(fig, 440, margin=dict(l=64, r=16, t=30, b=44))
+    # ECG paper: major lines every minute and 0.5 mV, minor every 12 s and 0.1 mV
+    fig.update_xaxes(gridcolor=GRID_MAJOR, dtick=1, minor=dict(dtick=0.2, showgrid=True, gridcolor=GRID_MINOR),
+                     range=[window_start, window_end], row=1, col=1)
+    fig.update_yaxes(title_text='ECG (mV)', gridcolor=GRID_MAJOR, dtick=0.5,
+                     minor=dict(dtick=0.1, showgrid=True, gridcolor=GRID_MINOR), row=1, col=1)
+    fig.update_xaxes(title_text='Time in recording (min)', dtick=1, range=[window_start, window_end], row=2, col=1)
+    fig.update_yaxes(title_text='Heart rate (bpm)', row=2, col=1)
+    fig.update_layout(hovermode='x')
+    return fig
+
+
+def create_segment_score_figure(valid_segments, confidence_threshold, seizure_intervals):
+    """Per-segment scores: the fused score as bars, with the rule score and AI probability that feed it."""
+    mids = [(s['start_min'] + s['end_min']) / 2 for s in valid_segments]
+    labels = [f"{s['start_min']:.0f}–{s['end_min']:.0f} min" for s in valid_segments]
+    width = 0.7 * (mids[1] - mids[0]) if len(mids) > 1 else 1.4
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        x=mids, y=[s['final_score'] for s in valid_segments], width=width, name='Final score',
+        marker=dict(color=[FLAGGED if s['final_risk'] else '#BFD3E6' for s in valid_segments]),
+        customdata=labels, hovertemplate='%{customdata}<br>Final score %{y:.2f}<extra></extra>'))
+    fig.add_trace(go.Scatter(
+        x=mids, y=[s['heuristic_score'] for s in valid_segments], name='Rule score', mode='lines+markers',
+        line=dict(color=INK, width=2), marker=dict(size=7), hovertemplate='Rule score %{y:.2f}<extra></extra>'))
+    fig.add_trace(go.Scatter(
+        x=mids, y=[s['ai_prob'] for s in valid_segments], name='AI probability', mode='lines+markers',
+        line=dict(color=AI_LINE, width=2, dash='dot'), marker=dict(size=6, symbol='diamond'),
+        hovertemplate='AI probability %{y:.2f}<extra></extra>'))
+    fig.add_hline(y=confidence_threshold, line=dict(color=INK_MUTED, width=1, dash='dash'),
+                  annotation_text=f'Flag above {confidence_threshold:.2f}', annotation_position='top left',
+                  annotation_font=dict(color=INK_MUTED, size=12))
+    x0 = valid_segments[0]['start_min']
+    x1 = valid_segments[-1]['end_min']
+    _mark_seizures(fig, seizure_intervals, x0, x1, label=False)
+    _style_axes(fig, 350, margin=dict(l=64, r=16, t=70, b=44), legend=True)
+    # Legend sits above the plot area (it wraps onto two lines on a phone without covering the lines)
+    fig.update_layout(legend=dict(orientation='h', x=0, xanchor='left', y=1.03, yanchor='bottom',
+                                  font=dict(size=12, color=INK_MUTED)),
+                      hovermode='x unified', bargap=0)
+    fig.update_xaxes(title_text='Segment centre (min)', range=[x0, x1], dtick=1)
+    fig.update_yaxes(title_text='Score (0 to 1)', range=[0, 1.02])
+    return fig
+
+
+def create_biomarker_trends(valid_segments):
+    """Heart rate, SDNN and LF/HF across the window's segments, as three small charts."""
     if not valid_segments:
         return None
-    
-    seg_indices = [s['segment_idx'] for s in valid_segments]
-    sdnn_vals = [s['hrv_metrics']['Time Domain'].get('SDNN (ms)', 0) for s in valid_segments]
-    hr_vals = [s['hrv_metrics']['Time Domain'].get('Mean HR (bpm)', 0) for s in valid_segments]
-    lfhf_vals = []
-    for s in valid_segments:
-        fd = s['hrv_metrics'].get('Frequency Domain', {})
-        if 'Error' not in fd:
-            lfhf = fd.get('LF/HF Ratio', np.nan)
-            lfhf_vals.append(lfhf if not np.isnan(lfhf) else 0)
-        else:
-            lfhf_vals.append(0)
-    
-    fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.05, 
-                        subplot_titles=("SDNN (ms)", "Mean HR (bpm)", "LF/HF Ratio"))
-    
-    fig.add_trace(go.Scatter(x=seg_indices, y=sdnn_vals, mode='lines+markers', name='SDNN', line=dict(color=PRIMARY_COLOR, width=2), marker=dict(size=8)), row=1, col=1)
-    fig.add_trace(go.Scatter(x=seg_indices, y=hr_vals, mode='lines+markers', name='Mean HR', line=dict(color=ACCENT_COLOR, width=2), marker=dict(size=8)), row=2, col=1)
-    fig.add_trace(go.Scatter(x=seg_indices, y=lfhf_vals, mode='lines+markers', name='LF/HF', line=dict(color='rgba(219, 112, 147, 0.6)', width=2), marker=dict(size=8)), row=3, col=1)
-    
-    axis_font = dict(color=DARK_TEXT)
-    fig.update_xaxes(title_text="Segment", row=3, col=1, dtick=1, title_font=axis_font, tickfont=axis_font)
-    fig.update_yaxes(title_font=axis_font, tickfont=axis_font)
-    
-    fig.update_layout(height=500, showlegend=False, margin=dict(t=60, b=40, l=60, r=40), 
-                      plot_bgcolor='rgba(255, 255, 255, 0.9)', paper_bgcolor='rgba(0,0,0,0)',
-                      font_color=DARK_TEXT)
-    
-    for annotation in fig['layout']['annotations']:
-        annotation['font'] = dict(size=14, color=DARK_TEXT, family='Arial Black')
+    mids = [(s['start_min'] + s['end_min']) / 2 for s in valid_segments]
 
+    def metric(seg, domain, key):
+        values = seg['hrv_metrics'].get(domain, {})
+        v = values.get(key, np.nan) if 'Error' not in values else np.nan
+        return np.nan if v is None else v
+
+    series = [
+        ('Heart rate (bpm)', [metric(s, 'Time Domain', 'Mean HR (bpm)') for s in valid_segments]),
+        ('SDNN (ms)', [metric(s, 'Time Domain', 'SDNN (ms)') for s in valid_segments]),
+        ('LF/HF ratio', [metric(s, 'Frequency Domain', 'LF/HF Ratio') for s in valid_segments]),
+    ]
+    fig = make_subplots(rows=1, cols=3, horizontal_spacing=0.09)
+    for col, (name, values) in enumerate(series, start=1):
+        fig.add_trace(go.Scatter(x=mids, y=values, mode='lines+markers', line=dict(color=INK, width=1.8),
+                                 marker=dict(size=6), hovertemplate=f'%{{x:.0f}} min: %{{y:.1f}}<extra>{name}</extra>'),
+                      row=1, col=col)
+        fig.update_yaxes(title_text=name, row=1, col=col)
+        fig.update_xaxes(title_text='Segment centre (min)', row=1, col=col)
+    _style_axes(fig, 260, margin=dict(l=60, r=16, t=16, b=48))
     return fig
+
+
+def readable_reason(rules_triggered):
+    """Turn the rule engine's terse trigger string into plain language."""
+    text = rules_triggered or ''
+    replacements = [
+        ('Nominal (adaptive)', "Within this patient's normal range"),
+        ('Nominal (population)', 'Within typical ranges'),
+        ('CONFLICTING SIGNALS', 'AI and rules disagree'),
+        ('HR jump', 'Heart-rate jump'), ('HR Jump', 'Heart-rate jump'),
+        ('Brady', 'Slow heart rate'), ('Volatility', 'Variability'),
+        (' [pop]', ''), (', thr ', ', limit '), (' | ', '; '),
+    ]
+    for old, new in replacements:
+        text = text.replace(old, new)
+    # "SDNN: 100% (194.6, limit 123.7)" -> "SDNN 194.6 vs limit 123.7"; "Slow heart rate: 40% (48 BPM)" -> "Slow heart rate 48 BPM"
+    text = re.sub(r'([A-Za-z][\w /\-]*): \d+% \(([^,()]+), limit ([^)]+)\)', r'\1 \2 vs limit \3', text)
+    text = re.sub(r'([A-Za-z][\w /\-]*): \d+% \(([^)]+)\)', r'\1 \2', text)
+    return text
+
+
+def segment_table(valid_segments):
+    """One row per segment: result, the three scores, signal quality, a mini ECG and the reasons."""
+    rows = []
+    for s in valid_segments:
+        td = s['hrv_metrics'].get('Time Domain', {})
+        _, spark = minmax_downsample(np.asarray(s['filtered_ecg']) * V_TO_MV, s['fs'], max_points=180)
+        rows.append({
+            'Segment': f"{s['start_min']:.0f}–{s['end_min']:.0f} min",
+            'Result': 'Flagged' if s['final_risk'] else 'Clear',
+            'Final': float(s['final_score']),
+            'Rules': float(s['heuristic_score']),
+            'AI': float(s['ai_prob']),
+            'Quality': float(s.get('sqi', np.nan)),
+            'HR': td.get('Mean HR (bpm)', np.nan) if 'Error' not in td else np.nan,
+            'ECG': np.round(spark, 3).tolist(),
+            'Why': readable_reason(s['rules_triggered']),
+        })
+    return pd.DataFrame(rows)
+
+
+SEGMENT_TABLE_CONFIG = {
+    'Segment': st.column_config.TextColumn(width='small'),
+    'Result': st.column_config.TextColumn(width='small'),
+    'Final': st.column_config.ProgressColumn('Final', min_value=0.0, max_value=1.0, format='%.2f', width='small',
+                                             help='Final score; above the threshold the segment is flagged'),
+    'Rules': st.column_config.ProgressColumn('Rules', min_value=0.0, max_value=1.0, format='%.2f', width='small',
+                                             help='Patient-specific rule score'),
+    'AI': st.column_config.ProgressColumn('AI', min_value=0.0, max_value=1.0, format='%.2f', width='small',
+                                          help='AI model probability (the model is trained on synthetic data)'),
+    'Quality': st.column_config.NumberColumn('Quality', format='%.2f', width='small',
+                                             help='Signal quality from 0 to 1. Below 0.3 a segment is skipped; below 0.5 it is marked low quality.'),
+    'HR': st.column_config.NumberColumn('HR', format='%.0f', width='small', help='Mean heart rate in the segment (bpm)'),
+    'ECG': st.column_config.LineChartColumn('ECG', width='medium'),
+    'Why': st.column_config.TextColumn('Why', width='large'),
+}
+
 
 # ============================================================================
 # PDF EXPORT FUNCTION
@@ -1540,7 +1541,6 @@ def read_edf_file(file_bytes, filename):
         
         # Auto-resample 512Hz to 256Hz
         if fs > 256:
-            st.info(f"📊 High sample rate detected ({fs} Hz) → Auto-resampling to 256 Hz")
             ecg_data, fs = resample_signal(ecg_data, fs, target_fs=256)
         
         return ecg_data, fs, channels, filename
@@ -1607,56 +1607,53 @@ if 'analyzed_windows' not in st.session_state:
 # SIDEBAR CONTROLS
 # ============================================================================
 with st.sidebar:
-    st.markdown("### ⚙️ Analysis Settings")
-    st.markdown("---")
-    
+    st.markdown("### Settings")
     if model_error:
-        st.error(f"⚠️ {model_error}")
+        st.warning(model_error)
     else:
-        st.success("✅ AI Model loaded")
-    
-    if scaler:
-        st.success("✅ Scaler loaded")
-    
-    st.markdown("### 🎯 Prediction Settings")
-    
-    confidence_threshold = st.slider(
-        "Confidence Threshold",
-        min_value=0.3, max_value=0.9, value=CONFIDENCE_THRESHOLD_DEFAULT, step=0.05,
-        help="The hybrid score must be above this value to flag a segment as 'High Risk'."
-    )
-    
-    alpha_ai_weight = st.slider(
-        "AI Weight (α)",
-        min_value=0.0, max_value=1.0, value=ALPHA_AI_WEIGHT_DEFAULT, step=0.1,
-        help="Balance: 1.0 = 100% AI, 0.0 = 100% Heuristic"
-    )
-    
-    st.info(f"Final Score = ({alpha_ai_weight*100:.0f}% AI) + ({(1-alpha_ai_weight)*100:.0f}% Heuristic)")
-    
-    st.markdown("### 🔄 Temporal Smoothing")
-    enable_smoothing = st.checkbox("Enable Temporal Smoothing", value=True)
-    if enable_smoothing:
-        required_positive = st.select_slider("Required Positive Segments (out of 5)", options=[1, 2, 3, 4, 5], value=2)
-    
-    st.markdown("### 🧬 Adaptive Thresholds")
-    use_adaptive = st.checkbox("Use Adaptive Thresholds", value=True, help="Patient-specific baselines (recommended)")
-    if use_adaptive:
-        baseline_duration = st.slider("Baseline Duration (min)", min_value=5.0, max_value=30.0, value=BASELINE_DURATION_MIN_DEFAULT, step=0.5)
-        threshold_multiplier = st.slider("Threshold Multiplier (k-value)", min_value=1.0, max_value=3.0, value=ADAPTIVE_THRESHOLD_MULTIPLIER_DEFAULT, step=0.1)
+        st.caption("AI model and feature scaler loaded." if scaler else "AI model loaded; feature scaler missing.")
 
-    st.markdown("### 📐 Segment Settings")
-    segment_duration_setting = st.slider("Segment Duration (sec)", min_value=60, max_value=300, value=ANALYSIS_SEGMENT_DURATION_SEC, step=10)
-    segment_overlap_setting = st.slider("Segment Overlap (sec)", min_value=0, max_value=120, value=ANALYSIS_SEGMENT_OVERLAP_SEC, step=10)
-    
-    st.markdown("### 🎨 Display Mode")
-    display_mode = st.radio("Mode", ["Research", "Clinical"], help="Research: Full details | Clinical: Summary only", horizontal=True)
-    
-    st.markdown("### 🎬 Demo Mode")
-    demo_mode = st.checkbox("Auto-Advance Demo", value=st.session_state.demo_mode_active)
-    
-    st.markdown("---")
-    st.warning("⚠️ **Medical Disclaimer:** For research/educational use only")
+    st.markdown("### Scoring")
+    confidence_threshold = st.slider(
+        "Flag a segment above this score",
+        min_value=0.3, max_value=0.9, value=CONFIDENCE_THRESHOLD_DEFAULT, step=0.05,
+        help="Each 2-minute segment gets a final score from 0 to 1. Segments above this value are flagged."
+    )
+    alpha_ai_weight = st.slider(
+        "AI weight (α)",
+        min_value=0.0, max_value=1.0, value=ALPHA_AI_WEIGHT_DEFAULT, step=0.1,
+        help="1.0 uses only the AI model, 0.0 only the patient-specific rules. The AI's weight shrinks further when it is unsure."
+    )
+    st.caption(f"Final score = {alpha_ai_weight:.1f} × AI probability + {1 - alpha_ai_weight:.1f} × rule score, before the confidence adjustment.")
+
+    st.markdown("### Alerting")
+    enable_smoothing = st.checkbox("Require several flagged segments", value=True,
+                                   help="Cuts one-off false alarms: a window is high risk only when enough segments are flagged.")
+    required_positive = 1
+    if enable_smoothing:
+        required_positive = st.select_slider("Flagged segments needed per window", options=[1, 2, 3, 4, 5], value=2)
+
+    st.markdown("### Patient baseline")
+    use_adaptive = st.checkbox("Use this patient's own baseline", value=True,
+                               help="Learns normal heart-rate variability from the start of the recording. Without it, population thresholds are used.")
+    baseline_duration = BASELINE_DURATION_MIN_DEFAULT
+    threshold_multiplier = ADAPTIVE_THRESHOLD_MULTIPLIER_DEFAULT
+    if use_adaptive:
+        baseline_duration = st.slider("Baseline length (min)", min_value=5.0, max_value=30.0, value=BASELINE_DURATION_MIN_DEFAULT, step=0.5)
+        threshold_multiplier = st.slider("Limit = baseline mean + k × SD, with k =", min_value=1.0, max_value=3.0, value=ADAPTIVE_THRESHOLD_MULTIPLIER_DEFAULT, step=0.1)
+
+    st.markdown("### Segments")
+    segment_duration_setting = st.slider("Segment length (s)", min_value=60, max_value=300, value=ANALYSIS_SEGMENT_DURATION_SEC, step=10)
+    segment_overlap_setting = st.slider("Segment overlap (s)", min_value=0, max_value=120, value=ANALYSIS_SEGMENT_OVERLAP_SEC, step=10)
+
+    st.markdown("### View")
+    display_mode = st.radio("Results view", ["Research", "Clinical"], horizontal=True,
+                            help="Research shows every score and biomarker. Clinical shows the verdict and suggested steps only.")
+    demo_mode = st.checkbox("Auto-advance the window", value=st.session_state.demo_mode_active,
+                            help="Analyzes a window, waits 3 seconds, moves on by 1 minute, and repeats.")
+
+    st.caption("For research and education only. Not a medical device.")
+
 
 # ============================================================================
 # WINDOW ANALYSIS (UI-independent, also used by evaluate_recording.py)
@@ -1771,36 +1768,113 @@ def window_verdict(valid_segments, enable_smoothing=True, required_positive=2):
 
 
 # ============================================================================
+# PAGE SECTIONS
+# ============================================================================
+@st.cache_resource(show_spinner=False)
+def hero_strip_svg():
+    """An 8-second strip of real ECG from the sample recording, drawn on ECG paper."""
+    if not os.path.exists(SAMPLE_EDF_PATH):
+        return None
+    try:
+        with open(SAMPLE_EDF_PATH, 'rb') as f:
+            ecg, fs, _, _ = read_edf_file(f.read(), os.path.basename(SAMPLE_EDF_PATH))
+        if ecg is None:
+            return None
+        start = int(120 * fs)  # a calm stretch two minutes in
+        strip = bandpass_filter(ecg[start:start + int(12 * fs)], 0.5, 40, fs, order=3) * V_TO_MV
+        return ecg_strip_svg(strip, fs, start_s=2.0, seconds=8.0)
+    except Exception:
+        return None
+
+
+HOW_IT_WORKS = """
+**Pipeline, per 10-minute window**
+1. Read the ECG channel from the EDF file (resampled to 256 Hz).
+2. Remove 50/60 Hz mains noise and the DC offset, then band-pass filter (0.5–40 Hz).
+3. Detect heartbeats (R-peaks) with the Pan–Tompkins algorithm.
+4. Score each 2-minute segment with a signal-quality index; noisy segments are skipped instead of guessed.
+5. Compute 15 heart-rate-variability features (SDNN, RMSSD, pNN50, LF/HF power, and more).
+6. Combine an XGBoost probability with patient-specific rules learned from the first 10 minutes. The rules carry more weight whenever the model is unsure.
+7. Raise an alert only when several segments in the window are flagged.
+
+**Status, honestly**
+- The signal processing and patient-baseline rules run on real ECG. On the sample recording, the rule score stays near 0 for the calm first 16 minutes and rises to about 0.36 during and after the seizure.
+- The bundled XGBoost model is trained on synthetic HRV features, so it shows the training and serving pipeline. On the sample recording it scores 0.93–0.96 in every window, so it does not yet tell seizure from calm. Training it on real, patient-split ECG is the next step.
+- On the sample recording the app flags the seizure but gives no early warning. One recording is a walkthrough, not an accuracy estimate.
+- This is not a medical device and has not been clinically validated.
+"""
+
+
+def render_hero():
+    svg = hero_strip_svg()
+    strip = (f"<figure class='na-strip'><div class='na-paper'>{svg}</div><figcaption>Real ECG from the sample "
+             f"recording, drawn on standard ECG paper at 25 mm/s and 10 mm/mV.</figcaption></figure>") if svg else ""
+    st.markdown(f"""
+<div class='na-hero'>
+  <div class='na-top'><span class='na-brand'>NeuroAlert</span><a href='{GITHUB_URL}' target='_blank' rel='noopener'>Source code on GitHub</a></div>
+  <h1>Seizure-risk screening from a single ECG lead</h1>
+  <p class='na-lede'>A research prototype. It follows heart-rate variability against the patient's own baseline,
+  combines patient-specific rules with a machine-learning model, and explains every flag it raises.</p>
+  {strip}
+</div>
+""", unsafe_allow_html=True)
+    with st.expander("How it works, and what is (and isn't) validated"):
+        st.markdown(HOW_IT_WORKS)
+
+
+def step_header(number, title, help_text=None):
+    help_html = f"<p class='na-help'>{help_text}</p>" if help_text else ""
+    st.markdown(f"<div class='na-step'><span class='n'>{number}</span><h2>{title}</h2></div>{help_html}",
+                unsafe_allow_html=True)
+
+
+def stat_block(value, unit, label):
+    return f"<div class='na-stat'><div class='v'>{value} <small>{unit}</small></div><div class='k'>{label}</div></div>"
+
+
+def render_footer():
+    st.markdown("<div class='na-foot'>For research and education only. Not a medical device, and not for diagnosis "
+                "or treatment decisions.</div>", unsafe_allow_html=True)
+
+
+def settings_key(window_start):
+    return (round(window_start, 2), confidence_threshold, alpha_ai_weight, enable_smoothing, required_positive,
+            use_adaptive, segment_duration_setting, segment_overlap_setting)
+
+
+# ============================================================================
 # MAIN APPLICATION LOGIC
 # ============================================================================
 def main():
-    st.markdown(f"""
-    <div class='glow-card' style='text-align: center;'>
-        <h2 style='margin: 0 0 10px 0;'>📂 1. Upload ECG Data</h2>
-        <p style='font-size: 1.1rem; margin: 0 0 20px 0;'>
-            Upload an EDF file (max 500MB) for seizure risk analysis
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
-    
-    uploaded_file = st.file_uploader("Choose EDF file", type=['edf'], label_visibility="collapsed")
+    render_hero()
+
+    # ---------------- Step 1: choose a recording ----------------
+    step_header(1, "Choose a recording",
+                "Use the sample, or upload your own EDF file with an ECG or EKG channel (up to 500 MB).")
 
     # Keys that survive switching to a new recording
     persistent_keys = ['window_start_minutes', 'demo_mode_active', 'analyzed_windows', 'use_sample', 'autoload']
-
     sample_available = os.path.exists(SAMPLE_EDF_PATH)
-    if uploaded_file is not None:
-        st.session_state.use_sample = False
-    elif sample_available and not st.session_state.get('use_sample'):
-        col_s1, col_s2, col_s3 = st.columns([1, 2, 1])
-        with col_s2:
-            if st.button("🧪 No EDF file? Try a sample recording", use_container_width=True):
+
+    col_sample, col_upload = st.columns(2, gap="large")
+    with col_upload:
+        uploaded_file = st.file_uploader("Upload an EDF file", type=['edf'])
+    with col_sample:
+        if sample_available:
+            st.markdown("**Sample recording**")
+            st.markdown("Patient PN00 from the Siena Scalp EEG Database (PhysioNet, CC BY 4.0): 35 minutes of "
+                        "hospital ECG with one recorded seizure at 16.8–18.0 min.")
+            sample_active = st.session_state.get('use_sample') and uploaded_file is None
+            if st.button("Sample recording loaded" if sample_active else "Load the sample recording",
+                         type="primary", disabled=bool(sample_active), width="stretch"):
                 st.session_state.use_sample = True
                 st.session_state.autoload = True
                 st.session_state.window_start_minutes = SAMPLE_DEFAULT_WINDOW_START_MIN
                 st.session_state.analyzed_windows = []
                 st.rerun()
-            st.caption("Real hospital ECG: patient PN00, Siena Scalp EEG Database (PhysioNet, CC BY 4.0). One recorded seizure at ~16.8 min.")
+
+    if uploaded_file is not None:
+        st.session_state.use_sample = False
 
     # Resolve the active recording: an uploaded file, or the bundled sample
     source_name, source_bytes = None, None
@@ -1811,539 +1885,304 @@ def main():
         with open(SAMPLE_EDF_PATH, 'rb') as f:
             source_bytes = f.read()
 
-    if source_name is not None:
-        if 'file_name' not in st.session_state or st.session_state.file_name != source_name:
-            # New recording, clear old state
-            for key in list(st.session_state.keys()):
-                if key not in persistent_keys:
-                    del st.session_state[key]
-            st.session_state.file_name = source_name
-
-        if uploaded_file is not None:
-            st.success(f"✅ **File uploaded!** - {source_name}")
-        else:
-            st.success(f"✅ **Sample recording selected** - {source_name}")
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
     if source_name is None:
-        st.markdown("""
-        <div class='glow-card'>
-            <h2 style='text-align: center; margin-top: 0;'>👋 Welcome to NeuroAlert</h2>
-            <p style='text-align: center; font-size: 1.2rem;'>Upload an EDF recording with an ECG channel, or try the sample recording above</p>
-            <br>
-            <h3>✨ Features:</h3>
-            <ul style='font-size: 1.1rem; line-height: 2;'>
-                <li><strong>Dual-Panel ECG Display:</strong> Overview + Zoomed window</li>
-                <li><strong>Mini Signal Navigator:</strong> Real-time window positioning</li>
-                <li><strong>Patient-Specific Thresholds:</strong> Adaptive to individual physiology</li>
-                <li><strong>Ground Truth Validation:</strong> Automatic seizure overlay from database</li>
-                <li><strong>Export Reports:</strong> CSV & PDF download of all analysis data</li>
-                <li><strong>Demo Mode:</strong> Auto-advance through recording</li>
-            </ul>
-        </div>
-        """, unsafe_allow_html=True)
+        render_footer()
+        return
 
-        with st.expander("🔬 How it works, and what is (and isn't) validated"):
-            st.markdown(f"""
-**Pipeline, per 10-minute window**
-1. Read the ECG channel from the EDF file (resampled to 256 Hz).
-2. Remove 50/60 Hz powerline noise and band-pass filter (0.5–40 Hz).
-3. Detect heartbeats (R-peaks) with the **Pan–Tompkins** algorithm.
-4. Score each 2-minute segment with a **signal-quality index**; noisy segments are skipped instead of guessed.
-5. Compute **15 heart-rate-variability features** (SDNN, RMSSD, pNN50, LF/HF power, …).
-6. Combine an **XGBoost probability** with **patient-specific rules** learned from the first 10 minutes of the recording. The rules carry more weight whenever the model is unsure.
-7. Require several flagged segments in a row before raising an alert (temporal smoothing).
+    if 'file_name' not in st.session_state or st.session_state.file_name != source_name:
+        for key in list(st.session_state.keys()):
+            if key not in persistent_keys:
+                del st.session_state[key]
+        st.session_state.file_name = source_name
 
-**Status, honestly**
-- The signal processing and patient-baseline rules run on real ECG. On the sample recording, the rule score stays near 0 for the calm first 16 minutes and rises to about 0.36 during and after the seizure.
-- The bundled XGBoost model is trained on **synthetic** HRV features, so it shows the training and serving pipeline. On the sample recording it scores 0.93–0.96 in every window, so it does not yet tell seizure from calm. Training it on real, patient-split ECG is the next step.
-- On the sample recording the app flags the seizure but gives no early warning. One recording is a walkthrough, not an accuracy estimate.
-- This is not a medical device and has not been clinically validated.
+    if 'full_ecg_data' not in st.session_state:
+        load_recording = False
+        if uploaded_file is not None:
+            load_recording = st.button(f"Load {source_name}", type="primary")
+        load_recording = load_recording or st.session_state.pop('autoload', False)
 
-Code, training scripts and roadmap: [GitHub]({GITHUB_URL})
-""")
-    else:
-        if 'full_ecg_data' not in st.session_state:
-            st.markdown("""
-            <div class='glow-card' style='text-align: center;'>
-                <h2 style='margin: 0;'>✅ EDF File Ready</h2>
-                <p style='font-size: 1.1rem; margin: 15px 0;'>Click below to load and compute patient baseline</p>
-            </div>
-            """, unsafe_allow_html=True)
-            
-            col1, col2, col3 = st.columns([1, 2, 1])
-            with col2:
-                load_recording = st.button("🚀 LOAD FULL ECG RECORDING", use_container_width=True, type="primary")
-            load_recording = load_recording or st.session_state.pop('autoload', False)
+        if load_recording:
+            progress_bar = st.progress(0, text="Reading the EDF file…")
+            try:
+                ecg_data, fs, channels, filename = read_edf_file(source_bytes, source_name)
+                if ecg_data is not None:
+                    seizure_intervals = get_seizure_intervals_for_file(filename)
+                    if seizure_intervals:
+                        st.session_state['seizure_intervals'] = seizure_intervals
 
-            if load_recording:
-                progress_bar = st.progress(0, text="Loading recording...")
-                try:
-                    with st.spinner("📂 Reading EDF file..."):
-                        ecg_data, fs, channels, filename = read_edf_file(source_bytes, source_name)
-                    
-                    if ecg_data is not None:
-                        seizure_intervals = get_seizure_intervals_for_file(filename)
-                        if seizure_intervals:
-                            st.session_state['seizure_intervals'] = seizure_intervals
-                        
-                        st.session_state['baseline_ok'] = False
-                        if use_adaptive:
-                            with st.spinner(f"🧬 Computing patient baseline (first {baseline_duration:.1f} min)..."):
-                                progress_bar.progress(30, text="Computing baseline...")
-                                baseline_metrics, baseline_ok, baseline_duration_actual, baseline_peaks = compute_patient_baseline(ecg_data, fs, baseline_duration)
-                                if baseline_ok:
-                                    adaptive_thresholds = derive_adaptive_thresholds(baseline_metrics, threshold_multiplier)
-                                    st.session_state['adaptive_thresholds'] = adaptive_thresholds
-                                    st.session_state['baseline_metrics'] = baseline_metrics
-                                    st.session_state['baseline_ok'] = True
-                                    st.session_state['baseline_duration'] = baseline_duration_actual
-                                    st.session_state['baseline_peaks'] = baseline_peaks
-                                else:
-                                    st.session_state['baseline_duration'] = baseline_duration_actual
-                                    st.session_state['baseline_peaks'] = baseline_peaks
-                        
-                        with st.spinner("🔬 Filtering full signal for plotting..."):
-                            progress_bar.progress(60, text="Filtering signal...")
-                            filtered_ecg_data = bandpass_filter(ecg_data, 0.5, 40, fs, order=5)
-                        
-                        st.session_state['full_ecg_data'] = ecg_data
-                        st.session_state['filtered_ecg_data'] = filtered_ecg_data
-                        st.session_state['ecg_fs'] = fs
-                        st.session_state['recording_duration_minutes'] = len(ecg_data) / fs / 60
-                        
-                        progress_bar.progress(100, text="✅ Recording loaded!")
-                        time.sleep(0.5)
-                        progress_bar.empty()
-                        
-                        st.success(f"✅ **Loaded!** Duration: {st.session_state['recording_duration_minutes']:.1f} min")
-                        st.rerun()
-                except Exception as e:
-                    st.error(f"⚠️ Could not load this recording: {str(e)}")
-                    import traceback
-                    with st.expander("Technical details"):
-                        st.code(traceback.format_exc())
-                    progress_bar.empty()
-        
-        if 'full_ecg_data' in st.session_state:
-            st.markdown("---")
-            
-            # DISPLAY BASELINE INFO
-            if st.session_state.get('baseline_ok', False):
-                bm = st.session_state['baseline_metrics']
-                bd = st.session_state['baseline_duration']
-                bp = st.session_state.get('baseline_peaks', 0)
-                lfhf_mean = bm['LFHF']['mean']
-                lfhf_std = bm['LFHF']['std']
-                lfhf_valid = bm['LFHF']['n_valid']
-                
-                if np.isnan(lfhf_mean):
-                    lfhf_str = "N/A (low spectral energy)"
-                else:
-                    lfhf_str = f"{lfhf_mean:.2f} ± {lfhf_std:.2f} (n={lfhf_valid})"
-                
-                st.markdown(f"""
-                <div class='baseline-info'>
-                    <h4>✅ Patient Baseline Computed (first {bd:.1f} min, {int(bp)} R-peaks)</h4>
-                    <p><strong>SDNN:</strong> {bm['SDNN']['mean']:.1f} ± {bm['SDNN']['std']:.1f} ms | 
-                    <strong>Mean HR:</strong> {bm['Mean_HR']['mean']:.1f} ± {bm['Mean_HR']['std']:.1f} bpm | 
-                    <strong>LF/HF:</strong> {lfhf_str}</p>
-                    <p style='font-size: 0.9rem; opacity: 0.8;'>Using adaptive patient-specific thresholds</p>
-                </div>
-                """, unsafe_allow_html=True)
-            elif use_adaptive:
-                bd = st.session_state.get('baseline_duration', 0)
-                bp = st.session_state.get('baseline_peaks', 0)
-                st.markdown(f"""
-                <div class='glow-card' style='background: rgba(255, 235, 230, 0.7); border-color: #ff9800;'>
-                    <h4 style='color: #e65100; margin-top: 0;'>⚠️ Baseline Insufficient (duration: {bd:.1f} min, {int(bp)} R-peaks)</h4>
-                    <p style='color: #bf360c;'>Falling back to population-based thresholds for heuristics.</p>
-                </div>
-                """, unsafe_allow_html=True)
-            
-            st.markdown("## 🎚️ 2. Select 10-Minute Analysis Window")
+                    st.session_state['baseline_ok'] = False
+                    if use_adaptive:
+                        progress_bar.progress(30, text=f"Learning this patient's baseline from the first {baseline_duration:.0f} minutes…")
+                        baseline_metrics, baseline_ok, baseline_duration_actual, baseline_peaks = compute_patient_baseline(ecg_data, fs, baseline_duration)
+                        st.session_state['baseline_duration'] = baseline_duration_actual
+                        st.session_state['baseline_peaks'] = baseline_peaks
+                        if baseline_ok:
+                            st.session_state['adaptive_thresholds'] = derive_adaptive_thresholds(baseline_metrics, threshold_multiplier)
+                            st.session_state['baseline_metrics'] = baseline_metrics
+                            st.session_state['baseline_ok'] = True
 
-            if st.session_state.get('use_sample'):
-                st.info(
-                    f"🧪 **Sample recording.** The window is preset to {SAMPLE_DEFAULT_WINDOW_START_MIN:.0f}–"
-                    f"{SAMPLE_DEFAULT_WINDOW_START_MIN + 10:.0f} min, which contains the recorded seizure (16.8–18.0 min, "
-                    "marked in red). Click **Analyze**, then move the slider to 0 to compare with the calm stretch "
-                    "this patient's baseline was learned from."
-                )
-
-            full_ecg = st.session_state['full_ecg_data']
-            filtered_ecg = st.session_state['filtered_ecg_data']
-            fs = st.session_state['ecg_fs']
-            total_duration_min = st.session_state['recording_duration_minutes']
-            seizure_intervals = st.session_state.get('seizure_intervals', [])
-            
-            max_window_start = max(0.0, total_duration_min - 10.0)
-            
-            window_start_minutes = st.slider(
-                "Window Start Position (minutes)",
-                min_value=0.0,
-                max_value=max_window_start,
-                value=st.session_state.window_start_minutes,
-                step=0.5,
-                key="window_slider"
-            )
-            st.session_state.window_start_minutes = window_start_minutes
-            window_end_minutes = window_start_minutes + 10.0
-            
-            st.info(f"🔍 **Current Window:** {window_start_minutes:.1f} - {window_end_minutes:.1f} minutes")
-            
-            # Check for seizures in window
-            window_seizures = []
-            for (s, e) in seizure_intervals:
-                if not (e/60 <= window_start_minutes or s/60 >= window_end_minutes):
-                    window_seizures.append((s, e))
-            
-            if window_seizures:
-                st.markdown(f"""
-                <div class='glow-card' style='background: linear-gradient(135deg, #ff4757 0%, #ff6348 100%); border: 3px solid #ffa502;'>
-                    <h3 style='color: white; margin: 0;'>⚠️ GROUND TRUTH SEIZURE IN WINDOW</h3>
-                    <p style='color: white; margin: 5px 0 0 0;'>{len(window_seizures)} known seizure interval(s) detected (marked in red)</p>
-                </div>
-                """, unsafe_allow_html=True)
-            
-            st.markdown("### 📈 Dual-Panel ECG Visualization")
-            fig_dual = create_dual_panel_ecg(filtered_ecg, fs, window_start_minutes, window_end_minutes, total_duration_min, seizure_intervals)
-            st.plotly_chart(fig_dual, use_container_width=True)
-            
-            st.markdown("### 🔍 Mini Signal Navigator")
-            fig_nav = create_mini_navigator(filtered_ecg, fs, window_start_minutes, window_end_minutes, total_duration_min)
-            st.plotly_chart(fig_nav, use_container_width=True)
-            
-            st.markdown("<br>", unsafe_allow_html=True)
-            
-            col_btn1, col_btn2, col_btn3 = st.columns([1, 2, 1])
-            with col_btn2:
-                analyze_button = st.button("🔬 ANALYZE THIS 10-MINUTE WINDOW", use_container_width=True, type="primary")
-            
-            if demo_mode:
-                st.session_state.demo_mode_active = True
-                if st.button("STOP DEMO"):
-                    st.session_state.demo_mode_active = False
+                    progress_bar.progress(55, text="Filtering the signal…")
+                    st.session_state['filtered_ecg_data'] = bandpass_filter(ecg_data, 0.5, 40, fs, order=5)
+                    progress_bar.progress(75, text="Finding every heartbeat…")
+                    hr_t, hr_bpm = heart_rate_series(ecg_data, fs)
+                    st.session_state['hr_t'], st.session_state['hr_bpm'] = hr_t, hr_bpm
+                    st.session_state['full_ecg_data'] = ecg_data
+                    st.session_state['ecg_fs'] = fs
+                    st.session_state['recording_duration_minutes'] = len(ecg_data) / fs / 60
+                    progress_bar.progress(100, text="Recording loaded")
                     st.rerun()
+            except Exception as e:
+                st.error(f"Could not load this recording: {str(e)}")
+                import traceback
+                with st.expander("Technical details"):
+                    st.code(traceback.format_exc())
+                progress_bar.empty()
 
-            if analyze_button or (demo_mode and st.session_state.get('demo_mode_active', False)):
-                progress_bar = st.progress(0, text="Initializing analysis...")
+    if 'full_ecg_data' not in st.session_state:
+        render_footer()
+        return
 
-                try:
-                    # Extract 10-min window from *raw* data
-                    window_start_sample = int(window_start_minutes * 60 * fs)
-                    window_end_sample = int(window_end_minutes * 60 * fs)
-                    window_ecg = full_ecg[window_start_sample:window_end_sample]
+    full_ecg = st.session_state['full_ecg_data']
+    filtered_ecg = st.session_state['filtered_ecg_data']
+    fs = st.session_state['ecg_fs']
+    total_duration_min = st.session_state['recording_duration_minutes']
+    seizure_intervals = st.session_state.get('seizure_intervals', [])
+    hr_t = st.session_state.get('hr_t', np.array([]))
+    hr_bpm = st.session_state.get('hr_bpm', np.array([]))
 
-                    use_patient_rules = use_adaptive and st.session_state.get('baseline_ok', False)
-                    segment_results, skipped_messages = analyze_window(
-                        window_ecg, fs, window_start_minutes,
-                        model=model, scaler=scaler,
-                        adaptive_thresholds=st.session_state['adaptive_thresholds'] if use_patient_rules else None,
-                        baseline_metrics=st.session_state.get('baseline_metrics', None),
-                        alpha=alpha_ai_weight,
-                        confidence_threshold=confidence_threshold,
-                        seg_dur=segment_duration_setting,
-                        seg_overlap=segment_overlap_setting,
-                        on_progress=lambda i, n: progress_bar.progress(
-                            10 + int(i / n * 60), text=f"Analyzing segment {i + 1}/{n}..."),
-                    )
-                    for message in skipped_messages:
-                        st.warning(message)
+    # ---------------- Step 2: pick a window ----------------
+    step_header(2, "Pick a 10-minute window",
+                "Each window is cut into 2-minute segments, one minute apart. The chart shows heart rate across "
+                "the whole recording; drag the slider to move the window.")
 
-                    valid_segments = [s for s in segment_results if s is not None]
+    if st.session_state.get('baseline_ok', False):
+        bm = st.session_state['baseline_metrics']
+        lfhf = bm['LFHF']['mean']
+        st.markdown(
+            "<div class='na-stats'>"
+            + stat_block(f"{st.session_state['baseline_duration']:.0f}", "min", "Baseline length")
+            + stat_block(f"{int(st.session_state.get('baseline_peaks', 0)):,}", "beats", "Heartbeats in baseline")
+            + stat_block(f"{bm['Mean_HR']['mean']:.1f}", f"± {bm['Mean_HR']['std']:.1f} bpm", "Baseline heart rate")
+            + stat_block(f"{bm['SDNN']['mean']:.0f}", f"± {bm['SDNN']['std']:.0f} ms", "Baseline SDNN")
+            + stat_block("n/a" if np.isnan(lfhf) else f"{lfhf:.2f}", "", "Baseline LF/HF")
+            + "</div>", unsafe_allow_html=True)
+    elif use_adaptive:
+        st.markdown(f"<div class='na-note warn'>The first {st.session_state.get('baseline_duration', 0):.0f} minutes had too few "
+                    f"clean heartbeats ({int(st.session_state.get('baseline_peaks', 0))}) to learn a baseline, so population "
+                    "thresholds are used instead.</div>", unsafe_allow_html=True)
 
-                    if len(valid_segments) == 0:
-                        st.error("No valid segments found. Please try a different window position.")
-                        progress_bar.empty()
-                    else:
-                        progress_bar.progress(80, text="Aggregating results...")
-                        
-                        final_scores = [s['final_score'] for s in valid_segments]
-                        avg_final_score = np.mean(final_scores)
-                        max_final_score = np.max(final_scores)
-                        
-                        final_verdict, positive_segments = window_verdict(
-                            valid_segments, enable_smoothing, required_positive if enable_smoothing else 1)
-                        
-                        # Store for session summary
-                        st.session_state.analyzed_windows.append({
-                            'start_min': window_start_minutes,
-                            'end_min': window_end_minutes,
-                            'final_verdict': final_verdict,
-                            'avg_score': avg_final_score,
-                            'positive_segments': positive_segments,
-                            'num_valid_segments': len(valid_segments)
-                        })
+    if st.session_state.get('use_sample'):
+        st.markdown(f"<div class='na-note event'>The window starts at {SAMPLE_DEFAULT_WINDOW_START_MIN:.0f} min, so it contains "
+                    "the recorded seizure (purple). Heart rate jumps from about 60 to 119 bpm during it. Move the window "
+                    "to 0 to compare with the calm stretch the baseline was learned from.</div>", unsafe_allow_html=True)
 
-                        # Check ground truth accuracy
-                        ground_truth_hits = 0
-                        seizure_segments = 0
-                        if seizure_intervals:
-                            for seg in valid_segments:
-                                seg_start_sec, seg_end_sec = seg['start_min']*60, seg['end_min']*60
-                                is_seizure_segment = False
-                                for (s, e) in seizure_intervals:
-                                    if not (seg_end_sec <= s or seg_start_sec >= e):
-                                        is_seizure_segment = True
-                                        break
-                                if is_seizure_segment:
-                                    seizure_segments += 1
-                                    if seg['final_risk'] == 1:
-                                        ground_truth_hits += 1
+    max_window_start = max(0.0, float(np.floor((total_duration_min - 10.0) * 2) / 2))
+    st.session_state.window_start_minutes = min(st.session_state.window_start_minutes, max_window_start)
+    overview_slot = st.container()
+    window_start_minutes = st.slider(
+        "Window start (min)", min_value=0.0, max_value=max_window_start,
+        value=float(st.session_state.window_start_minutes), step=0.5, key="window_slider",
+        format="%.1f min")
+    st.session_state.window_start_minutes = window_start_minutes
+    window_end_minutes = window_start_minutes + 10.0
+    with overview_slot:
+        st.plotly_chart(create_overview_figure(hr_t, hr_bpm, total_duration_min, window_start_minutes,
+                                               window_end_minutes, seizure_intervals),
+                        theme=None, config={'displayModeBar': False}, key="overview_chart")
 
-                        progress_bar.progress(100, text="✅ Analysis complete!")
-                        time.sleep(0.5)
-                        progress_bar.empty()
-                        
-                        # ==================== RESULTS SECTION ====================
-                        st.markdown("---")
-                        st.markdown("# 📊 10-MINUTE WINDOW ANALYSIS RESULTS")
-                        
-                        if final_verdict == 1:
-                            st.markdown(f"""
-                            <div class='risk-high'>
-                                <h1>🚨 HIGH SEIZURE RISK DETECTED</h1>
-                                <p style='font-size: 1.5rem;'>
-                                    {positive_segments} out of {len(valid_segments)} segments flagged as high risk
-                                </p>
-                            </div>
-                            """, unsafe_allow_html=True)
-                        else:
-                            st.markdown(f"""
-                            <div class='risk-low'>
-                                <h1>🟢 LOW SEIZURE RISK</h1>
-                                <p style='font-size: 1.5rem;'>
-                                    No significant risk patterns detected in this window.
-                                </p>
-                            </div>
-                            """, unsafe_allow_html=True)
-                        
-                        if display_mode == "Clinical":
-                            if final_verdict == 1:
-                                st.markdown("""
-                                <div class='glow-card'>
-                                    <h2 style='color: var(--risk-high-color); margin-top: 0;'>🏥 What a patient-facing alert would suggest</h2>
-                                    <p style='font-size: 0.95rem; opacity: 0.8;'>Illustrative only: this prototype is not clinically validated.</p>
-                                    <ul style='font-size: 1.1rem; line-height: 2;'>
-                                        <li><strong>🚫 Stop dangerous activities immediately</strong> (driving, swimming, heights)</li>
-                                        <li><strong>🛡️ Move to safe location</strong> (sit or lie down away from hazards)</li>
-                                        <li><strong>📞 Alert someone nearby</strong> (caregiver, family, or friend)</li>
-                                        <li><strong>💊 Prepare rescue medication</strong> (if prescribed)</li>
-                                    </ul>
-                                </div>
-                                """, unsafe_allow_html=True)
-                            else:
-                                st.markdown("""
-                                <div class='glow-card'>
-                                    <h2 style='color: var(--risk-low-color); margin-top: 0;'>✅ No risk pattern found in this window</h2>
-                                    <p style='font-size: 0.95rem; opacity: 0.8;'>Illustrative only: this prototype is not clinically validated, so a low score is not an all-clear.</p>
-                                    <ul style='font-size: 1.1rem; line-height: 2;'>
-                                        <li><strong>💊 Keep to the usual medication schedule</strong></li>
-                                        <li><strong>👁️ Keep monitoring</strong> as the care team advises</li>
-                                    </ul>
-                                </div>
-                                """, unsafe_allow_html=True)
-                        
-                        # --- RESEARCH MODE ---
-                        if display_mode == "Research":
-                            st.markdown("### 🚦 Segment Status Timeline")
-                            fig_timeline = create_segment_status_timeline(valid_segments)
-                            st.plotly_chart(fig_timeline, use_container_width=True)
+    st.plotly_chart(create_window_figure(filtered_ecg, fs, window_start_minutes, window_end_minutes,
+                                         seizure_intervals, hr_t, hr_bpm),
+                    theme=None, config={'displayModeBar': False}, key="window_chart")
 
-                            st.markdown("### 🔬 Segment-by-Segment Results (with mini-ECG)")
-                            num_cols = len(valid_segments)
-                            if num_cols > 0:
-                                # Three cards per row: nine side by side are too narrow to read
-                                cards_per_row = 3
-                                cols = []
-                                for _ in range(0, num_cols, cards_per_row):
-                                    cols.extend(st.columns(cards_per_row))
-                                for i, seg in enumerate(valid_segments):
-                                    with cols[i]:
-                                        seg_idx = seg['segment_idx']
-                                        ai_prob_pct = seg['ai_prob'] * 100
-                                        heuristic_score_pct = seg['heuristic_score'] * 100
-                                        final_score_pct = seg['final_score'] * 100
-                                        rules = seg['rules_triggered']
-                                        
-                                        if seg['final_risk'] == 1:
-                                            if seg['heuristic_score'] > seg['ai_prob']:
-                                                status = "🚨 HIGH (Rule)"
-                                                color = COLOR_HIGH_RISK
-                                            else:
-                                                status = "⚠️ HIGH (AI)"
-                                                color = COLOR_BORDERLINE
-                                        else:
-                                            status = "✅ LOW"
-                                            color = COLOR_LOW_RISK
-                                        
-                                        st.markdown(f"""
-                                        <div class='metric-card' style='border-color: {color};'>
-                                            <h4 style='color: {color}; margin: 0;'>Seg {seg_idx} ({seg['start_min']:.0f}-{seg['end_min']:.0f} min)</h4>
-                                            <p style='font-size: 1.3rem; font-weight: 800; margin: 5px 0; color: {color};'>{status}</p>
-                                            <p style='font-size: 1rem; font-weight: 700; color: var(--dark-text); margin: 0 0 5px 0;'>Score: {final_score_pct:.1f}%</p>
-                                            <hr style='border: 1px solid var(--secondary-color); margin: 5px 0;'>
-                                            <p style='font-size: 0.85rem; color: var(--dark-text); margin: 0; text-align: left;'>AI Prob: {ai_prob_pct:.1f}%</p>
-                                            <p style='font-size: 0.85rem; color: var(--dark-text); margin: 0; text-align: left;'>Heuristic: {heuristic_score_pct:.1f}%</p>
-                                            <p style='font-size: 0.75rem; color: var(--dark-text); margin: 5px 0 0 0; text-align: left; opacity: 0.7;'><i>Rules: {rules}</i></p>
-                                        </div>
-                                        """, unsafe_allow_html=True)
-                                        
-                                        # Add the mini-plot
-                                        mini_fig = create_mini_segment_plot(seg['filtered_ecg'], seg['fs'])
-                                        st.plotly_chart(mini_fig, use_container_width=True)
-
-                                        # --- NEW: BIOMARKER EXPANDER ---
-                                        with st.expander(f"Biomarkers for Segment {seg_idx}"):
-                                            hrv_metrics = seg['hrv_metrics']
-                                            sub_tab1, sub_tab2, sub_tab3, sub_tab4 = st.tabs(["⏱️ Time", "📊 Freq", "🔄 Nonlin", "🔬 Signal"])
-                                            
-                                            with sub_tab1:
-                                                if 'Error' not in hrv_metrics['Time Domain']:
-                                                    metric_cols = st.columns(2)
-                                                    metrics_list = list(hrv_metrics['Time Domain'].items())
-                                                    for j, (key, value) in enumerate(metrics_list):
-                                                        metric_cols[j % 2].metric(label=key, value=f"{value:.2f}")
-                                                else:
-                                                    st.warning("Insufficient data for Time Domain analysis.")
-                                            
-                                            with sub_tab2:
-                                                if 'Error' not in hrv_metrics['Frequency Domain']:
-                                                    metric_cols = st.columns(2)
-                                                    metrics_list = list(hrv_metrics['Frequency Domain'].items())
-                                                    for j, (key, value) in enumerate(metrics_list):
-                                                        metric_cols[j % 2].metric(label=key, value=f"{value:.2f}")
-                                                else:
-                                                    st.warning("Insufficient data for Frequency Domain analysis.")
-
-                                            with sub_tab3:
-                                                if 'Error' not in hrv_metrics['Nonlinear']:
-                                                    metric_cols = st.columns(2)
-                                                    metrics_list = list(hrv_metrics['Nonlinear'].items())
-                                                    for j, (key, value) in enumerate(metrics_list):
-                                                        metric_cols[j % 2].metric(label=key, value=f"{value:.2f}")
-                                                else:
-                                                    st.warning("Insufficient data for Nonlinear analysis.")
-
-                                            with sub_tab4:
-                                                if 'Error' not in hrv_metrics['Signal Quality']:
-                                                    metric_cols = st.columns(2)
-                                                    metrics_list = list(hrv_metrics['Signal Quality'].items())
-                                                    for j, (key, value) in enumerate(metrics_list):
-                                                        metric_cols[j % 2].metric(label=key, value=f"{int(value)}" if "R-peaks" in key else f"{value:.3f}")
-                                                else:
-                                                    st.warning("Insufficient data for Signal Quality analysis.")
-
-                            
-                            st.markdown("<br>", unsafe_allow_html=True)
-
-                            st.markdown("### 📈 Biomarker Trends (across segments)")
-                            fig_trends = create_biomarker_trends(valid_segments)
-                            if fig_trends:
-                                st.plotly_chart(fig_trends, use_container_width=True)
-
-                            with st.expander("🔬 Session & Export"):
-                                # Session Summary
-                                st.markdown("#### 📋 Session Summary")
-                                total_windows = len(st.session_state.analyzed_windows)
-                                high_risk_windows = sum(1 for w in st.session_state.analyzed_windows if w['final_verdict'] == 1)
-                                if total_windows > 0:
-                                    avg_score_all = np.mean([w['avg_score'] for w in st.session_state.analyzed_windows]) * 100
-                                    high_risk_perc = high_risk_windows / total_windows * 100
-                                else:
-                                    avg_score_all = 0
-                                    high_risk_perc = 0
-                                    
-                                st.metric(label="Total 10-min Windows Analyzed", value=total_windows)
-                                st.metric(label="Windows Flagged as HIGH RISK", value=f"{high_risk_windows} ({high_risk_perc:.0f}% of total)")
-                                st.metric(label="Average Final Score Across All Windows", value=f"{avg_score_all:.1f}%")
-
-                                if seizure_segments > 0:
-                                    st.metric(label="Ground Truth Validation", value=f"Detected {ground_truth_hits} of {seizure_segments} seizure segments")
-
-                                # Export Button
-                                st.markdown("#### 📥 Export Segment Data")
-                                df_rows = []
-                                for seg in valid_segments:
-                                    row = {
-                                        'segment_idx': seg['segment_idx'],
-                                        'start_min': seg['start_min'],
-                                        'end_min': seg['end_min'],
-                                        'ai_prob': seg['ai_prob'],
-                                        'heuristic_score': seg['heuristic_score'],
-                                        'final_score': seg['final_score'],
-                                        'final_risk': seg['final_risk'],
-                                        'rules_triggered': seg['rules_triggered'],
-                                    }
-                                    # Add HRV metrics
-                                    for domain, metrics in seg['hrv_metrics'].items():
-                                        if 'Error' not in metrics:
-                                            for key, val in metrics.items():
-                                                row[f"{domain}_{key}"] = val
-                                    df_rows.append(row)
-                                
-                                df_export = pd.DataFrame(df_rows)
-                                csv = df_export.to_csv(index=False).encode('utf-8')
-                                
-                                st.download_button(
-                                    label="Download Segment Report (CSV)",
-                                    data=csv,
-                                    file_name=f"NeuroAlert_Report_{os.path.splitext(source_name)[0]}_{window_start_minutes:.0f}min.csv",
-                                    mime='text/csv',
-                                )
-                                
-                                # PDF Export
-                                if PDF_SUPPORT:
-                                    pdf_buffer = generate_pdf_report(
-                                        valid_segments, 
-                                        st.session_state.get('baseline_metrics', {}),
-                                        window_start_minutes,
-                                        window_end_minutes,
-                                        source_name,
-                                        st.session_state.get('baseline_duration', 0)
-                                    )
-                                    st.download_button(
-                                        label="Download Full Report (PDF)",
-                                        data=pdf_buffer,
-                                        file_name=f"NeuroAlert_Report_{os.path.splitext(source_name)[0]}_{window_start_minutes:.0f}min.pdf",
-                                        mime='application/pdf',
-                                    )
-                                else:
-                                    st.info("Install 'reportlab' (`pip install reportlab`) to enable PDF exports.")
-                        
-                except Exception as e:
-                    st.error(f"⚠️ Analysis error: {str(e)}")
-                    import traceback
-                    with st.expander("Technical details"):
-                        st.code(traceback.format_exc())
-                    progress_bar.empty()
-        
-        # Auto-advance logic
-        if demo_mode and st.session_state.get('demo_mode_active', False):
-            st.warning("Demo Mode Active: Advancing window...")
-            with st.spinner(f"Waiting {DEMO_MODE_DELAY_SEC}s..."):
-                time.sleep(DEMO_MODE_DELAY_SEC)
-            
-            new_start = st.session_state.window_start_minutes + DEMO_MODE_STEP_SIZE_MIN
-            if new_start > max_window_start:
-                st.success("✅ Demo complete!")
+    col_go, col_demo = st.columns([1, 1])
+    with col_go:
+        analyze_button = st.button(f"Analyze {window_start_minutes:.1f}–{window_end_minutes:.1f} min",
+                                   type="primary", width="stretch")
+    if demo_mode:
+        st.session_state.demo_mode_active = True
+        with col_demo:
+            if st.button("Stop auto-advance", width="stretch"):
                 st.session_state.demo_mode_active = False
-            else:
-                st.session_state.window_start_minutes = new_start
-            
-            st.rerun()
+                st.rerun()
 
-    st.markdown("---")
+    if analyze_button or (demo_mode and st.session_state.get('demo_mode_active', False)):
+        progress_bar = st.progress(0, text="Analyzing…")
+        try:
+            window_ecg = full_ecg[int(window_start_minutes * 60 * fs):int(window_end_minutes * 60 * fs)]
+            use_patient_rules = use_adaptive and st.session_state.get('baseline_ok', False)
+            segment_results, skipped_messages = analyze_window(
+                window_ecg, fs, window_start_minutes,
+                model=model, scaler=scaler,
+                adaptive_thresholds=st.session_state['adaptive_thresholds'] if use_patient_rules else None,
+                baseline_metrics=st.session_state.get('baseline_metrics', None),
+                alpha=alpha_ai_weight,
+                confidence_threshold=confidence_threshold,
+                seg_dur=segment_duration_setting,
+                seg_overlap=segment_overlap_setting,
+                on_progress=lambda i, n: progress_bar.progress(int(i / n * 90), text=f"Analyzing segment {i + 1} of {n}…"),
+            )
+            valid_segments = [s for s in segment_results if s is not None]
+            progress_bar.empty()
+            if valid_segments:
+                final_verdict, positive_segments = window_verdict(
+                    valid_segments, enable_smoothing, required_positive if enable_smoothing else 1)
+                st.session_state.analyzed_windows.append({
+                    'start_min': window_start_minutes, 'end_min': window_end_minutes,
+                    'final_verdict': final_verdict, 'avg_score': float(np.mean([s['final_score'] for s in valid_segments])),
+                    'positive_segments': positive_segments, 'num_valid_segments': len(valid_segments),
+                })
+            st.session_state['result'] = {
+                'key': settings_key(window_start_minutes),
+                'segments': valid_segments,
+                'skipped': skipped_messages,
+                'n_total': len(segment_results),
+            }
+        except Exception as e:
+            progress_bar.empty()
+            st.error(f"Analysis error: {str(e)}")
+            import traceback
+            with st.expander("Technical details"):
+                st.code(traceback.format_exc())
+
+    # ---------------- Step 3: results ----------------
+    result = st.session_state.get('result')
+    if result and result['key'] == settings_key(window_start_minutes):
+        render_results(result, window_start_minutes, window_end_minutes, seizure_intervals, source_name)
+    elif result:
+        st.markdown("<div class='na-note'>The window or settings changed since the last analysis. "
+                    "Analyze again to see results for this window.</div>", unsafe_allow_html=True)
+
+    # Auto-advance
+    if demo_mode and st.session_state.get('demo_mode_active', False):
+        with st.spinner(f"Moving to the next window in {DEMO_MODE_DELAY_SEC} s…"):
+            time.sleep(DEMO_MODE_DELAY_SEC)
+        new_start = st.session_state.window_start_minutes + DEMO_MODE_STEP_SIZE_MIN
+        if new_start > max_window_start:
+            st.session_state.demo_mode_active = False
+        else:
+            st.session_state.window_start_minutes = new_start
+            st.session_state.pop('window_slider', None)
+        st.rerun()
+
+    render_footer()
+
+
+def render_results(result, window_start_minutes, window_end_minutes, seizure_intervals, source_name):
+    valid_segments = result['segments']
+    step_header(3, "Results", None)
+    for message in result['skipped']:
+        st.markdown(f"<div class='na-note warn'>{message}</div>", unsafe_allow_html=True)
+    if not valid_segments:
+        st.markdown("<div class='na-note warn'>No segment in this window had a clean enough signal to analyze. "
+                    "Try another window.</div>", unsafe_allow_html=True)
+        return
+
+    final_verdict, positive_segments = window_verdict(
+        valid_segments, enable_smoothing, required_positive if enable_smoothing else 1)
+    needed = required_positive if enable_smoothing else 1
+    cells = "".join(f"<span class='{'on' if s['final_risk'] else ''}' title='{s['start_min']:.0f}–{s['end_min']:.0f} min'></span>"
+                    for s in valid_segments)
+    cells += "".join("<span class='off' title='skipped'></span>" for _ in range(result['n_total'] - len(valid_segments)))
+    seizure_here = [(s, e) for s, e in seizure_intervals if s / 60 < window_end_minutes and e / 60 > window_start_minutes]
+    gt_text = ""
+    if seizure_here:
+        s, e = seizure_here[0]
+        gt_text = f" This window contains the recorded seizure ({s / 60:.1f}–{e / 60:.1f} min)."
+    title = "High risk in this window" if final_verdict else "No risk pattern in this window"
     st.markdown(f"""
-    <div class='glow-card' style='text-align: center;'>
-        <h3 style='margin: 0 0 15px 0;'>🧠 NeuroAlert</h3>
-        <p style='margin: 5px 0;'><strong>AI + Adaptive Heuristic Seizure Prediction</strong></p>
-        <p style='margin: 5px 0;'>Built by Parth Kapoor · <a href='{GITHUB_URL}' target='_blank' style='color: var(--primary-color);'>Source code on GitHub</a></p>
-        <p style='font-size: 0.9rem; opacity: 0.8;'>Research/educational use only. Not for clinical diagnosis.</p>
-    </div>
-    """, unsafe_allow_html=True)
+<div class='na-verdict {'flagged' if final_verdict else 'clear'}'>
+  <h3>{title}</h3>
+  <p>{positive_segments} of {len(valid_segments)} two-minute segments flagged; an alert needs {needed}.{gt_text}</p>
+  <div class='na-cells' aria-hidden='true'>{cells}</div>
+</div>
+""", unsafe_allow_html=True)
+
+    if display_mode == "Clinical":
+        if final_verdict:
+            st.markdown("**What a patient-facing alert would suggest** (illustrative only: this prototype is not clinically validated)")
+            st.markdown("- Stop risky activities such as driving, swimming or climbing\n"
+                        "- Sit or lie down somewhere safe\n"
+                        "- Tell someone nearby\n"
+                        "- Have prescribed rescue medication ready")
+        else:
+            st.markdown("**No risk pattern found.** A low score is not an all-clear: this prototype is not clinically validated. "
+                        "Keep to the usual medication schedule and keep monitoring as the care team advises.")
+        return
+
+    st.markdown("#### Scores for each segment")
+    st.markdown("<p class='na-help'>Bars are the final score that decides a flag. The solid line is the patient-specific "
+                "rule score; the dotted line is the AI model's probability.</p>", unsafe_allow_html=True)
+    st.plotly_chart(create_segment_score_figure(valid_segments, confidence_threshold, seizure_intervals),
+                    theme=None, config={'displayModeBar': False}, key="score_chart")
+
+    st.dataframe(segment_table(valid_segments), hide_index=True, column_config=SEGMENT_TABLE_CONFIG,
+                 width="stretch", row_height=44, height=len(valid_segments) * 44 + 40)
+
+    st.markdown("#### One segment up close")
+    labels = [f"{s['start_min']:.0f}–{s['end_min']:.0f} min" for s in valid_segments]
+    default_idx = int(np.argmax([s['final_score'] for s in valid_segments]))
+    choice = st.selectbox("Segment", labels, index=default_idx, key=f"seg_pick_{window_start_minutes}")
+    seg = valid_segments[labels.index(choice)]
+    seg_ecg = np.asarray(seg['filtered_ecg']) * V_TO_MV
+    mid_s = max(0.0, len(seg_ecg) / seg['fs'] / 2 - 4.0)
+    svg = ecg_strip_svg(seg_ecg, seg['fs'], start_s=mid_s, seconds=8.0)
+    if svg:
+        st.markdown(f"<figure class='na-strip'><div class='na-paper'>{svg}</div><figcaption>From the middle of this "
+                    "segment, at 25 mm/s and 10 mm/mV.</figcaption></figure>", unsafe_allow_html=True)
+    st.markdown(f"**Why:** {readable_reason(seg['rules_triggered'])}")
+    tabs = st.tabs(["Time domain", "Frequency domain", "Nonlinear", "Signal quality"])
+    for tab, domain in zip(tabs, ["Time Domain", "Frequency Domain", "Nonlinear", "Signal Quality"]):
+        with tab:
+            metrics = seg['hrv_metrics'].get(domain, {})
+            if not metrics or 'Error' in metrics:
+                st.caption("Not enough clean data in this segment for these measures.")
+            else:
+                st.dataframe(pd.DataFrame({'Measure': list(metrics.keys()),
+                                           'Value': [f"{int(v)}" if "R-peaks" in k else f"{v:.3f}" if abs(v) < 10 else f"{v:,.1f}"
+                                                     for k, v in metrics.items()]}),
+                             hide_index=True, width="stretch", height=(len(metrics) + 1) * 35 + 3)
+
+    st.markdown("#### Trends across the window")
+    fig_trends = create_biomarker_trends(valid_segments)
+    if fig_trends:
+        st.plotly_chart(fig_trends, theme=None, config={'displayModeBar': False}, key="trend_chart")
+
+    with st.expander("Session summary and downloads"):
+        windows = st.session_state.analyzed_windows
+        high = sum(1 for w in windows if w['final_verdict'] == 1)
+        st.markdown(f"Windows analyzed this session: **{len(windows)}**, of which **{high}** flagged high risk.")
+        seizure_segments = hits = 0
+        for s in valid_segments:
+            if any(not (s['end_min'] * 60 <= a or s['start_min'] * 60 >= b) for a, b in seizure_intervals):
+                seizure_segments += 1
+                hits += int(s['final_risk'] == 1)
+        if seizure_segments:
+            st.markdown(f"Segments overlapping the recorded seizure: **{hits} of {seizure_segments}** flagged.")
+
+        rows = []
+        for s in valid_segments:
+            row = {k: s[k] for k in ('segment_idx', 'start_min', 'end_min', 'ai_prob', 'heuristic_score',
+                                     'final_score', 'final_risk', 'rules_triggered')}
+            for domain, metrics in s['hrv_metrics'].items():
+                if 'Error' not in metrics:
+                    for key, val in metrics.items():
+                        row[f"{domain}_{key}"] = val
+            rows.append(row)
+        stem = f"NeuroAlert_Report_{os.path.splitext(source_name)[0]}_{window_start_minutes:.0f}min"
+        col_csv, col_pdf = st.columns(2)
+        with col_csv:
+            st.download_button("Download segment table (CSV)", pd.DataFrame(rows).to_csv(index=False).encode('utf-8'),
+                               file_name=f"{stem}.csv", mime='text/csv', width="stretch")
+        with col_pdf:
+            if PDF_SUPPORT:
+                pdf_buffer = generate_pdf_report(valid_segments, st.session_state.get('baseline_metrics', {}),
+                                                 window_start_minutes, window_end_minutes, source_name,
+                                                 st.session_state.get('baseline_duration', 0))
+                st.download_button("Download full report (PDF)", pdf_buffer, file_name=f"{stem}.pdf",
+                                   mime='application/pdf', width="stretch")
+            else:
+                st.caption("Install reportlab to enable PDF reports.")
+
 
 if __name__ == "__main__":
     if not EDF_SUPPORT:

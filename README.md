@@ -4,9 +4,9 @@
 
 [**Live demo**](https://parthkapoorrr-neuro-alert-demo.hf.space/) · [How it works](#how-it-works) · [Results on a real recording](#results-on-a-real-recording) · [Run it locally](#run-it-locally)
 
-> **Try it in one click:** open the [live demo](https://parthkapoorrr-neuro-alert-demo.hf.space/), press **"No EDF file? Try a sample recording"**, then **Analyze**. The sample is real hospital ECG with one recorded seizure. (The demo runs on a free server that sleeps when unused, so the first load can take about a minute.)
+> **Try it in one click:** open the [live demo](https://parthkapoorrr-neuro-alert-demo.hf.space/), press **Load the sample recording**, then **Analyze**. The sample is real hospital ECG with one recorded seizure. (The demo runs on a free server that sleeps when unused, so the first load can take about a minute.)
 
-![NeuroAlert result on the sample recording](docs/result.jpg)
+![NeuroAlert start page: real ECG from the sample recording drawn on ECG paper](docs/start.jpg)
 
 ---
 
@@ -44,9 +44,9 @@ flowchart LR
 | **Fusion** | `score = α·AI + (1 − α)·rules`, where α (default 0.6) shrinks when the model is unsure; disagreements are flagged as *conflicting signals*. |
 | **Smoothing** | A 10-minute window is high risk only if at least 2 of its 9 segments are flagged, which cuts one-off false alarms. |
 
-The app also shows the full recording with known seizures overlaid, per-segment mini-ECGs and biomarkers, trends across segments, and CSV/PDF reports.
+The app shows heart rate across the whole recording with known seizures marked, then the selected window's ECG on paper-style grid with its beat-by-beat heart rate. After **Analyze** it shows the score of every segment, a table with mini-ECGs and plain-language reasons, a close-up rhythm strip, biomarker trends, and CSV/PDF reports. Settings (threshold, AI weight, baseline length and more) are in the sidebar.
 
-![ECG view with the recorded seizure marked in red](docs/ecg-window.jpg)
+![Heart rate across the recording, and the selected window's ECG and heart rate, with the recorded seizure in purple](docs/ecg-window.jpg)
 
 ## Results on a real recording
 
@@ -71,18 +71,22 @@ Across all 26 one-minute steps, 11 of 11 windows containing the seizure and 7 of
 
 - **The signal-processing and rule layer works on real ECG.** Heart rate (62 bpm) and HRV are tracked cleanly; the rule score sits near 0 in the calm stretch and rises to about 0.36 during and after the seizure, with explanations such as SDNN and LF/HF far above this patient's own limits. It stays raised for several minutes afterwards, as expected after a seizure.
 - **The bundled ML model does not yet discriminate on real data.** It was trained on *synthetic* HRV feature vectors ([`generate_synthetic_training_data.py`](generate_synthetic_training_data.py)) and gives 0.93–0.96 in every window. Some of its synthetic feature scales do not match real ECG (for example, beats per segment and signal amplitude units). The AUC of 0.9995 in [`model_metadata.json`](model_metadata.json) is measured on that synthetic test split and says nothing about real-world performance.
-- **No early warning on this recording.** The seizure is flagged while it happens, but the only window ending before onset that is flagged ends 0.8 min ahead, not 10 minutes.
+- **The seizure shows in the heart rate, not as a spike in the trace.** Heart rate goes from about 60 to 119 bpm inside the marked seizure (17.5–18.25 min) and is back to normal by 19 min. The tall spike in the ECG at 13.96 min is not the seizure: it lasts 27 ms (a heartbeat lasts about 100), the brain channels show nothing at that moment, and it is most likely an electrode or movement glitch.
+- **No early warning on this recording.** The seizure is flagged while it happens. The only window ending before onset that is flagged (6–16 min) is flagged because of that glitch: the beat detector counted its blips as extra beats, which inflated SDNN in the 13–15 and 14–16 min segments. Removing such glitch beats before computing HRV is on the roadmap.
 - **One recording with one seizure** is a walkthrough, not an accuracy estimate, and its baseline comes from the same recording. NeuroAlert is not clinically validated and is not a medical device.
 
-![Segment-by-segment results with reasons](docs/segments.jpg)
+![Verdict and per-segment scores for the window that contains the seizure](docs/result.jpg)
+
+![Segment table with mini-ECGs and reasons, and a close-up rhythm strip](docs/segments.jpg)
 
 ## Roadmap
 
 1. **Train and test on real ECG.** The Siena Scalp EEG Database has EKG channels for most of its 14 patients and 47 seizures; train with leave-one-patient-out splits so the model is always tested on unseen patients.
-2. **Evaluate like seizure-prediction studies do:** sensitivity, false alarms per hour and warning time, with post-seizure periods excluded.
-3. **Temporal models** (for example LSTM or temporal convolution) over sequences of HRV features.
-4. **Wearable input:** stream single-lead ECG (or PPG) from a wearable and compute features on-device.
-5. **Clinical validation** with hospital partners, then regulatory review (CDSCO / FDA).
+2. **Remove glitch beats before computing HRV:** drop intervals far from their neighbours, as standard HRV tools do. The heart-rate chart already does this for display.
+3. **Evaluate like seizure-prediction studies do:** sensitivity, false alarms per hour and warning time, with post-seizure periods excluded.
+4. **Temporal models** (for example LSTM or temporal convolution) over sequences of HRV features.
+5. **Wearable input:** stream single-lead ECG (or PPG) from a wearable and compute features on-device.
+6. **Clinical validation** with hospital partners, then regulatory review (CDSCO / FDA).
 
 ## Run it locally
 
