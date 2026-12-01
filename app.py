@@ -1916,7 +1916,10 @@ HOW_IT_WORKS = """
 """
 
 
-def logo_svg(color=CLEAR):
+LOGO_BASELINE = '#A3ACBA'  # quiet slate for the heartbeat line
+
+
+def logo_svg():
     """
     The NeuroAlert mark, drawn from the owner's sketch: one ECG complex that spells NA.
     The baseline runs in from the left and rises straight into the N's left leg, falls
@@ -1925,19 +1928,19 @@ def logo_svg(color=CLEAR):
     baseline and ends low. The baseline restarts where it crosses the shared stroke and
     runs to the right edge, forming the A's crossbar.
 
-    The letters (including the A's crossbar) are drawn heavier and in full colour; the
-    baseline on either side is thinner and lighter, so N and A stand out from the trace.
+    Colour, not weight, makes the letters stand out (every stroke is the same width):
+    N in the site's teal for "Neuro", A in the site's coral flag colour for "Alert", and
+    the baseline in quiet slate. The shared stroke changes colour exactly where the A's
+    crossbar meets it: below is the N's leg (teal), above is the A (coral).
     """
-    baseline = ("M1 15 L10.3 15 "          # baseline in from the left
-                "M44.1 15 L63 15")         # baseline out to the right, after the A
-    letters = ("M10.3 15 L18.2 3 L26.4 25 "  # N: up from the baseline, diagonal down
-               "L37.3 3 "                    # shared stroke: N's right leg = A's left leg
-               "L49.8 25 "                   # A's right leg, ending below the baseline
-               "M31.35 15 L44.1 15")         # A's crossbar, on the baseline
-    common = "fill='none' stroke-linejoin='round' stroke-linecap='round'"
-    return (f"<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
-            f"<path d='{baseline}' stroke='{color}' stroke-opacity='0.45' stroke-width='1.5' {common}/>"
-            f"<path d='{letters}' stroke='{color}' stroke-width='3.2' {common}/></svg>")
+    common = "fill='none' stroke-width='2.3' stroke-linejoin='round' stroke-linecap='round'"
+    return (
+        "<svg viewBox='0 0 64 28' role='img' aria-label='NeuroAlert logo'>"
+        f"<path d='M1 15 L10.3 15 M44.1 15 L63 15' stroke='{LOGO_BASELINE}' {common}/>"             # baseline in and out
+        f"<path d='M10.3 15 L18.2 3 L26.4 25 L31.35 15' stroke='{CLEAR}' {common}/>"                # N, up to the crossbar
+        f"<path d='M31.35 15 L37.3 3 L49.8 25 M31.35 15 L44.1 15' stroke='{FLAGGED}' {common}/>"    # A and its crossbar
+        "</svg>"
+    )
 
 
 def render_hero():
